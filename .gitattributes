@@ -1,0 +1,14 @@
+# LF everywhere, whatever core.autocrlf says.
+#
+# Templates are embedded byte for byte into lib/src/render/embedded_templates.g.dart,
+# and a test compares the two. A Windows checkout with autocrlf=true writes CRLF
+# into the working tree, so the embedded copy and the file disagree and the gate
+# fails on line endings alone. Generated apps are Dart and Flutter projects,
+# which expect LF too.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.jks binary
+*.keystore binary
