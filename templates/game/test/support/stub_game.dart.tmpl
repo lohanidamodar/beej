@@ -1,0 +1,49 @@
+import 'package:flame/components.dart';
+import 'package:{{name}}/game/kit/base_game.dart';
+import 'package:{{name}}/game/kit/round_config.dart';
+import 'package:{{name}}/game/state/game_providers.dart';
+
+/// A round that scores [finalScore] and ends by itself after [length]
+/// seconds, so a widget test can walk the whole menu → play → results flow
+/// without playing a game.
+class StubGame extends BaseGame<World> {
+  StubGame(RoundConfig config, {this.finalScore = 7, this.length = 0.5})
+    : super(config: config, world: World());
+
+  final int finalScore;
+  final double length;
+
+  @override
+  double? get timeLimit => length;
+
+  @override
+  double get endLinger => 0.1;
+
+  @override
+  Map<String, Object?>? saveState() => {'score': currentScore};
+
+  @override
+  Map<String, num> get facts => const {'bestHeat': 0};
+
+  @override
+  Future<void> onLoad() async {
+    await super.onLoad();
+    final resumed = config.resume?.state['score'];
+    setScore(resumed is int ? resumed : finalScore);
+  }
+}
+
+/// Every config a [stubFactory] built, in order.
+final List<RoundConfig> stubConfigs = [];
+
+/// A factory whose rounds score [scores] in order, then 1 each.
+GameFactory stubFactory({List<int> scores = const [7], double length = 0.5}) {
+  var round = 0;
+  stubConfigs.clear();
+  return (entry, config) {
+    stubConfigs.add(config);
+    final score = round < scores.length ? scores[round] : 1;
+    round += 1;
+    return StubGame(config, finalScore: score, length: length);
+  };
+}

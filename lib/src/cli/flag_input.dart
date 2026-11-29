@@ -38,6 +38,27 @@ void addCreateFlags(ArgParser parser) {
       negatable: false,
       help: 'Skip `flutter pub get` and `gen-l10n` after generating.',
     )
+    // --- Kind ---
+    ..addOption(
+      'kind',
+      allowed: AppKind.values.map((v) => v.wire),
+      help:
+          'app: tab or drawer navigation. game: a Flutter + Flame game that '
+          'opens onto its own main menu.',
+    )
+    ..addFlag(
+      'collection',
+      help: 'Game: several games behind a picker, rather than one.',
+    )
+    ..addFlag(
+      'pass-and-play',
+      help: 'Game: players, a pass-the-device hand-off, per-player bests.',
+    )
+    ..addFlag(
+      'daily-challenge',
+      help: 'Game: a seeded run of the day, the same on every device.',
+    )
+    ..addFlag('achievements', help: 'Game: a few local achievements.')
     // --- Identity ---
     ..addOption(
       'org',
@@ -151,6 +172,11 @@ SpecInput readFlagInput(ArgResults results) {
       : TargetPlatformParsers.iconSets[iconsValue];
 
   return SpecInput(
+    kind: _lookup(TargetPlatformParsers.kinds, option('kind')),
+    collection: flag('collection'),
+    passAndPlay: flag('pass-and-play'),
+    dailyChallenge: flag('daily-challenge'),
+    achievements: flag('achievements'),
     displayName: option('display-name'),
     description: option('description'),
     org: option('org'),

@@ -19,7 +19,7 @@ class AppDataStorageBrick extends Brick {
       'appDataDirectory(): app-private on mobile, the support dir on desktop';
 
   @override
-  bool appliesTo(AppSpec spec) => spec.usesSqflite || spec.features.onboarding;
+  bool appliesTo(AppSpec spec) => spec.hasAppData;
 
   @override
   List<TemplateFile> files(AppSpec spec) => const [
@@ -51,7 +51,7 @@ class OnboardingBrick extends Brick {
       'skippable first-launch onboarding, seen-flag in the app data dir';
 
   @override
-  bool appliesTo(AppSpec spec) => spec.features.onboarding;
+  bool appliesTo(AppSpec spec) => spec.hasOnboarding;
 
   @override
   List<TemplateFile> files(AppSpec spec) => const [

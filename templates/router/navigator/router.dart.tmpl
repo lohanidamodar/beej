@@ -5,7 +5,21 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/settings/about_screen.dart';
 import '../../features/settings/diagnostics_screen.dart';
+{{#game}}
+import '../../features/home/home_screen.dart';
+{{#collection}}
+import '../../features/menu/game_menu.dart';
+{{/collection}}
+import '../../features/play/play_screen.dart';
+{{#passAndPlay}}
+import '../../features/players/players_screen.dart';
+{{/passAndPlay}}
+import '../../features/scores/scores_screen.dart';
+import '../../features/settings/settings_page.dart';
+{{/game}}
+{{^game}}
 import '../../features/shell/app_shell.dart';
+{{/game}}
 {{#appwrite}}
 import '../../features/auth/auth_controller.dart';
 import '../../features/auth/sign_in_screen.dart';
@@ -32,7 +46,9 @@ class AppRoot extends ConsumerWidget {
     return auth.when(
       loading: () => const Scaffold(body: LoadingView()),
       error: (_, _) => const SignInScreen(),
-      data: (user) => user == null ? const SignInScreen() : const AppShell(),
+      data: (user) => user == null
+          ? const SignInScreen()
+          : const {{#game}}HomeScreen{{/game}}{{^game}}AppShell{{/game}}(),
     );
   }
 }
@@ -42,7 +58,8 @@ class AppRoot extends StatelessWidget {
   const AppRoot({super.key});
 
   @override
-  Widget build(BuildContext context) => const AppShell();
+  Widget build(BuildContext context) =>
+      const {{#game}}HomeScreen{{/game}}{{^game}}AppShell{{/game}}();
 }
 {{/appwrite}}
 
@@ -51,6 +68,31 @@ class AppRoot extends StatelessWidget {
 /// Destinations inside the shell are not here: they are branches of the
 /// [AppShell]'s IndexedStack, switched by index rather than by route.
 Route<dynamic>? generateRoute(RouteSettings settings) {
+{{#game}}
+  // Game routes carry an id in the path (`/play/catcher?start=resume`), so
+  // they are matched on the parsed path before the fixed names below.
+  final uri = Uri.parse(settings.name ?? '');
+  final segments = uri.pathSegments;
+  if (segments.length == 2) {
+    final id = segments[1];
+    final Widget? screen = switch (segments.first) {
+{{#collection}}
+      'game' => GameMenuScreen(gameId: id),
+{{/collection}}
+      'play' => PlayScreen(
+        gameId: id,
+        start:
+            PlayStart.values.asNameMap()[uri.queryParameters['start']] ??
+            PlayStart.fresh,
+      ),
+      'scores' => ScoresScreen(gameId: id),
+      _ => null,
+    };
+    if (screen != null) {
+      return MaterialPageRoute<void>(builder: (_) => screen, settings: settings);
+    }
+  }
+{{/game}}
   return switch (settings.name) {
     Routes.about => MaterialPageRoute<void>(
       builder: (_) => const AboutScreen(),
@@ -60,6 +102,18 @@ Route<dynamic>? generateRoute(RouteSettings settings) {
       builder: (_) => const DiagnosticsScreen(),
       settings: settings,
     ),
+{{#game}}
+    Routes.settings => MaterialPageRoute<void>(
+      builder: (_) => const SettingsPage(),
+      settings: settings,
+    ),
+{{#passAndPlay}}
+    Routes.players => MaterialPageRoute<void>(
+      builder: (_) => const PlayersScreen(),
+      settings: settings,
+    ),
+{{/passAndPlay}}
+{{/game}}
 {{#appwrite}}
     Routes.signIn => MaterialPageRoute<void>(
       builder: (_) => const SignInScreen(),

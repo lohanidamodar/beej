@@ -1,0 +1,66 @@
+import '../kit/difficulty.dart';
+import '../kit/round_config.dart';
+
+/// A round left mid-play, kept so the menu can offer Continue.
+///
+/// Written whenever the round pauses — the pause button, Back, the app going
+/// to the background — so a phone put down mid-round never loses it, and
+/// cleared when the round ends.{{#passAndPlay}} A Pass & Play round is not saved:
+/// whose turn it was is part of the room, not the device.{{/passAndPlay}}
+class SavedRound {
+  const SavedRound({
+    required this.gameId,
+    required this.seed,
+    required this.mode,
+    required this.difficulty,
+    required this.elapsed,
+    required this.score,
+    required this.state,
+    required this.savedAt,
+  });
+
+  final String gameId;
+  final int seed;
+  final RoundMode mode;
+  final Difficulty difficulty;
+  final double elapsed;
+  final int score;
+
+  /// The model, from `BaseGame.saveState`.
+  final Map<String, Object?> state;
+  final DateTime savedAt;
+
+  ResumePoint get resumePoint => ResumePoint(elapsed: elapsed, state: state);
+
+  Map<String, Object?> toJson() => {
+    'game': gameId,
+    'seed': seed,
+    'mode': mode.name,
+    'difficulty': difficulty.toJson(),
+    'elapsed': elapsed,
+    'score': score,
+    'state': state,
+    'savedAt': savedAt.toIso8601String(),
+  };
+
+  /// Null when [json] is not a round this version can continue — a save from
+  /// an older build, or a corrupt one. Losing a save beats crashing on it.
+  static SavedRound? fromJson(Map<String, Object?> json) {
+    try {
+      return SavedRound(
+        gameId: json['game']! as String,
+        seed: (json['seed']! as num).toInt(),
+        mode: RoundMode.values.byName(json['mode']! as String),
+        difficulty: Difficulty.fromJson(
+          (json['difficulty']! as Map).cast<String, Object?>(),
+        ),
+        elapsed: (json['elapsed']! as num).toDouble(),
+        score: (json['score']! as num).toInt(),
+        state: (json['state']! as Map).cast<String, Object?>(),
+        savedAt: DateTime.parse(json['savedAt']! as String),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}

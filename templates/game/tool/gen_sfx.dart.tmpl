@@ -1,0 +1,166 @@
+// Synthesises every sound the game makes, and the music loop.
+//
+//   dart run tool/gen_sfx.dart
+//
+// Written into assets/audio/sfx/ and assets/audio/music/. Generated from
+// scratch, so there is no licence to track; replace any file with a
+// recorded sound whenever you like, keeping the name. Keep each sound's
+// `takes` in step with `Sfx.variants` in lib/game/kit/sfx.dart.
+//
+// The mix follows the game's rules of thumb:
+//   - routine sounds (tap) sit below rewards (collect, record);
+//   - a warning (miss) is never quieter than routine, and has mid-range
+//     content, because a phone speaker barely plays anything under ~300 Hz;
+//   - repeated sounds have several takes a little apart in pitch, so a run
+//     of them never machine-guns.
+
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+const int rate = 22050;
+
+void main() {
+  final sfx = Directory('assets/audio/sfx')..createSync(recursive: true);
+  final music = Directory('assets/audio/music')..createSync(recursive: true);
+
+  // name: (takes, synth)
+  final sounds = <String, (int, List<double> Function(double pitch))>{
+    'tap': (3, (p) => blip(880 * p, 0.05, volume: 0.28)),
+    'collect': (
+      3,
+      (p) => [
+        ...blip(660 * p, 0.07, volume: 0.45),
+        ...blip(990 * p, 0.11, volume: 0.45),
+      ],
+    ),
+    'miss': (1, (p) => slide(520, 340, 0.2, volume: 0.42)),
+    'heat': (
+      1,
+      (p) => [
+        ...blip(523, 0.07, volume: 0.5),
+        ...blip(659, 0.07, volume: 0.5),
+        ...blip(784, 0.14, volume: 0.5),
+      ],
+    ),
+    'start': (
+      1,
+      (p) => [...blip(440, 0.09, volume: 0.45), ...blip(660, 0.16, volume: 0.45)],
+    ),
+    'finish': (
+      1,
+      (p) => [
+        ...blip(660, 0.1, volume: 0.5),
+        ...blip(523, 0.1, volume: 0.5),
+        ...blip(784, 0.24, volume: 0.5),
+      ],
+    ),
+    'record': (
+      1,
+      (p) => [
+        ...blip(523, 0.09, volume: 0.6),
+        ...blip(659, 0.09, volume: 0.6),
+        ...blip(784, 0.09, volume: 0.6),
+        ...blip(1047, 0.3, volume: 0.6),
+      ],
+    ),
+  };
+
+  for (final MapEntry(key: name, value: (takes, synth)) in sounds.entries) {
+    for (var take = 0; take < takes; take++) {
+      // Takes are spread about ±0.8 of a semitone.
+      final semitones = takes == 1 ? 0.0 : -0.8 + 1.6 * take / (takes - 1);
+      final pitch = pow(2, semitones / 12).toDouble();
+      final file = take == 0 ? '$name.wav' : '${name}_$take.wav';
+      writeWav('${sfx.path}/$file', synth(pitch));
+    }
+  }
+
+  writeWav('${music.path}/theme.wav', theme());
+  stdout.writeln('wrote ${sounds.length} sounds and the music loop');
+}
+
+/// A short tone with a soft attack and an exponential decay.
+List<double> blip(double freq, double seconds, {required double volume}) {
+  final n = (seconds * rate).round();
+  return List.generate(n, (i) {
+    final t = i / rate;
+    final attack = min(1.0, t / 0.004);
+    final decay = exp(-t * 5 / seconds);
+    // A touch of the octave gives the tone body on a small speaker.
+    final wave = sin(2 * pi * freq * t) + 0.3 * sin(4 * pi * freq * t);
+    return volume * attack * decay * wave / 1.3;
+  });
+}
+
+/// A tone gliding from [from] to [to] Hz: a gentle "aw".
+List<double> slide(
+  double from,
+  double to,
+  double seconds, {
+  required double volume,
+}) {
+  final n = (seconds * rate).round();
+  var phase = 0.0;
+  return List.generate(n, (i) {
+    final t = i / rate;
+    final freq = from + (to - from) * (t / seconds);
+    phase += 2 * pi * freq / rate;
+    final envelope = min(1.0, t / 0.01) * (1 - t / seconds);
+    return volume * envelope * (sin(phase) + 0.25 * sin(2 * phase)) / 1.25;
+  });
+}
+
+/// A calm 16-second loop: a slow arpeggio over four chords. It sits well
+/// under the effects, and ends where it begins so the loop has no seam.
+List<double> theme() {
+  const chords = [
+    [261.63, 329.63, 392.00],
+    [220.00, 261.63, 329.63],
+    [174.61, 220.00, 261.63],
+    [196.00, 246.94, 293.66],
+  ];
+  const noteSeconds = 0.5;
+  final out = <double>[];
+  for (final chord in chords) {
+    for (var beat = 0; beat < 8; beat++) {
+      final freq = chord[beat % chord.length];
+      final n = (noteSeconds * rate).round();
+      for (var i = 0; i < n; i++) {
+        final t = i / rate;
+        final envelope = min(1.0, t / 0.02) * exp(-t * 3);
+        out.add(0.22 * envelope * sin(2 * pi * freq * t));
+      }
+    }
+  }
+  return out;
+}
+
+/// 16-bit mono PCM.
+void writeWav(String path, List<double> samples) {
+  final data = ByteData(44 + samples.length * 2);
+  void ascii(int offset, String text) {
+    for (var i = 0; i < text.length; i++) {
+      data.setUint8(offset + i, text.codeUnitAt(i));
+    }
+  }
+
+  ascii(0, 'RIFF');
+  data.setUint32(4, 36 + samples.length * 2, Endian.little);
+  ascii(8, 'WAVE');
+  ascii(12, 'fmt ');
+  data.setUint32(16, 16, Endian.little);
+  data.setUint16(20, 1, Endian.little); // PCM
+  data.setUint16(22, 1, Endian.little); // mono
+  data.setUint32(24, rate, Endian.little);
+  data.setUint32(28, rate * 2, Endian.little);
+  data.setUint16(32, 2, Endian.little);
+  data.setUint16(34, 16, Endian.little);
+  ascii(36, 'data');
+  data.setUint32(40, samples.length * 2, Endian.little);
+  for (var i = 0; i < samples.length; i++) {
+    final s = (samples[i].clamp(-1.0, 1.0) * 32767).round();
+    data.setInt16(44 + i * 2, s, Endian.little);
+  }
+  File(path).writeAsBytesSync(data.buffer.asUint8List());
+}

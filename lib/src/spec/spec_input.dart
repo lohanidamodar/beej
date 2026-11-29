@@ -11,6 +11,11 @@ import 'enums.dart';
 class SpecInput {
   const SpecInput({
     this.name,
+    this.kind,
+    this.collection,
+    this.passAndPlay,
+    this.dailyChallenge,
+    this.achievements,
     this.displayName,
     this.description,
     this.org,
@@ -50,6 +55,14 @@ class SpecInput {
   const SpecInput.empty() : this();
 
   final String? name;
+
+  /// `app` or `game`. The game options below mean nothing for an app.
+  final AppKind? kind;
+  final bool? collection;
+  final bool? passAndPlay;
+  final bool? dailyChallenge;
+  final bool? achievements;
+
   final String? displayName;
   final String? description;
   final String? org;
@@ -102,6 +115,11 @@ class SpecInput {
   /// Layer [other] on top of this one; [other]'s non-null fields win.
   SpecInput overriddenBy(SpecInput other) => SpecInput(
     name: other.name ?? name,
+    kind: other.kind ?? kind,
+    collection: other.collection ?? collection,
+    passAndPlay: other.passAndPlay ?? passAndPlay,
+    dailyChallenge: other.dailyChallenge ?? dailyChallenge,
+    achievements: other.achievements ?? achievements,
     displayName: other.displayName ?? displayName,
     description: other.description ?? description,
     org: other.org ?? org,
@@ -153,6 +171,17 @@ abstract final class SpecDefaults {
   /// What `flutter create` uses. beej is not tied to one organisation —
   /// save your own with `beej config set org <value>`.
   static const org = 'com.example';
+
+  static const kind = AppKind.app;
+
+  /// One game whose main menu is the home screen.
+  static const collection = false;
+  static const passAndPlay = false;
+
+  /// On: a seeded daily run costs nothing, works offline, and gives the
+  /// local leaderboard a reason to be opened again tomorrow.
+  static const dailyChallenge = true;
+  static const achievements = true;
   static const platforms = {
     TargetPlatform.android,
     TargetPlatform.ios,
@@ -185,6 +214,9 @@ abstract final class SpecDefaults {
   /// Agents are a first-class user of these projects, so the tooling that
   /// makes them effective ships by default.
   static const agentConfig = true;
+  ///
+  /// Every skill that applies to the project's kind: a plain app never gets
+  /// the game skills, see [SkillKind.appliesTo].
   static const skills = SkillKind.values;
   // No default URL or address: a link that 404s is worse than an absent
   // row, so the About screen omits a tile whose value is unset.
@@ -204,11 +236,22 @@ AppSpec resolveSpec(SpecInput input, {required int year}) {
   }
 
   final backend = input.backend ?? SpecDefaults.backend;
+  final kind = input.kind ?? SpecDefaults.kind;
+  final isGame = kind == AppKind.game;
 
   return AppSpec(
     name: name,
+    kind: kind,
+    game: GameOptions(
+      collection: input.collection ?? SpecDefaults.collection,
+      passAndPlay: input.passAndPlay ?? SpecDefaults.passAndPlay,
+      dailyChallenge: input.dailyChallenge ?? SpecDefaults.dailyChallenge,
+      achievements: input.achievements ?? SpecDefaults.achievements,
+    ),
     displayName: input.displayName ?? _titleize(name),
-    description: input.description ?? 'A new Flutter app.',
+    description:
+        input.description ??
+        (isGame ? 'A new Flutter game.' : 'A new Flutter app.'),
     org: input.org ?? SpecDefaults.org,
     platforms: input.platforms ?? SpecDefaults.platforms,
     backend: backend,
@@ -223,7 +266,7 @@ AppSpec resolveSpec(SpecInput input, {required int year}) {
         : null,
     router: input.router ?? SpecDefaults.router,
     navStyle: input.navStyle ?? SpecDefaults.navStyle,
-    tabs: input.tabs ?? AppSpec.defaultTabs,
+    tabs: input.tabs ?? (isGame ? const <TabSpec>[] : AppSpec.defaultTabs),
     database: input.database ?? SpecDefaults.database,
     locales: input.locales ?? SpecDefaults.locales,
     designSystem: input.designSystem ?? SpecDefaults.designSystem,
@@ -249,7 +292,12 @@ AppSpec resolveSpec(SpecInput input, {required int year}) {
       screenshots: input.screenshots ?? SpecDefaults.screenshots,
     ),
     agents: (input.agentConfig ?? SpecDefaults.agentConfig)
-        ? AgentConfig(skills: input.skills ?? SpecDefaults.skills)
+        ? AgentConfig(
+            skills: [
+              for (final skill in input.skills ?? SpecDefaults.skills)
+                if (skill.appliesTo(kind)) skill,
+            ],
+          )
         // Turning agent config off means off entirely, even if skills were
         // named — an explicit --no-agent-config should not half-apply.
         : const AgentConfig(mcp: false),

@@ -1,0 +1,288 @@
+import 'package:flame/camera.dart';
+import 'package:flame/components.dart';
+import 'package:flame/events.dart' show KeyboardEvents;
+import 'package:flame/game.dart';
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
+import 'package:flutter/services.dart'
+    show KeyDownEvent, KeyEvent, KeyRepeatEvent, KeyUpEvent, LogicalKeyboardKey;
+import 'package:material_ui/material_ui.dart' show EdgeInsets, KeyEventResult;
+
+import 'feedback.dart';
+import 'game_timers.dart';
+import 'input.dart';
+import 'juice.dart';
+import 'round_config.dart';
+
+/// The base every game extends.
+///
+/// It owns what every game needs and nobody should rebuild, so a game is only
+/// its own rules and pictures:
+///
+/// - **a fixed world.** The play area is always [worldWidth] × [worldHeight]
+///   world units, zoomed to fit the screen and centred. Whatever the screen
+///   shows beyond it is [bleed]: backdrops paint into it, nothing that plays
+///   ever goes there. A tall phone and a wide window see the same game.
+/// - **the game clock.** [elapsed] advances only in [update], and Flame does
+///   not call [update] while the engine is paused — so the clock, every
+///   [timers] entry and every model stop together. Never use
+///   `Future.delayed` or `Timer` in game code: they keep running while the
+///   game is paused or backgrounded (`test/game/hygiene_test.dart`).
+/// - **steady steps.** A long frame (a GC pause, a return from the
+///   background) is split into steps of at most [maxStep], and capped at
+///   [maxFrame] in total, so nothing tunnels through a collision check.
+/// - **hit-stop.** [hitStop] freezes the world *and* the round clock, so a
+///   juicy impact never costs play time.
+/// - **the end of a round**, reported exactly once through [onFinished],
+///   after [endLinger] seconds of game time so the final moment is seen.
+/// - **input gating.** [acceptingInput] is false once the round is over,
+///   while paused, or during the linger. Handlers check it first.
+/// - **keyboard and gamepad** arrive as [GameAction]s through [onAction].
+/// - **the HUD's space.** [hudInsets] is how much of the screen the Flutter
+///   HUD and the safe area cover, so a game can keep play out from under it.
+abstract class BaseGame<W extends World> extends FlameGame<W>
+    with KeyboardEvents {
+  BaseGame({required this.config, required W world})
+    : super(
+        world: world,
+        // The whole canvas, zoomed so the play area always fits: the world's
+        // coordinates never change with the screen.
+        camera: CameraComponent(viewport: MaxViewport()),
+      );
+
+  /// The play area, in world units. Portrait, because most of these games
+  /// are held in one hand; a landscape game overrides both.
+  double get worldWidth => 400;
+  double get worldHeight => 720;
+
+  /// The longest single simulation step, in seconds.
+  static const double maxStep = 1 / 30;
+
+  /// The most game time one frame may advance, in seconds. Past this the
+  /// game simply runs a little slow rather than spiralling after a stall.
+  static const double maxFrame = 0.25;
+
+  final RoundConfig config;
+
+  GameFeedback get feedback => config.feedback;
+
+  /// Called once, [endLinger] seconds after the round ends, with the score.
+  void Function(int score)? onFinished;
+
+  /// Seconds the round lasts, or null for a round that ends on its own.
+  double? get timeLimit;
+
+  /// Seconds of game time to hold on the final moment before handing back
+  /// the score, so the last catch is seen rather than covered by results.
+  double get endLinger => 1.2;
+
+  /// Whether higher scores are better. Ordering in the records follows it.
+  bool get higherIsBetter => true;
+
+  final ValueNotifier<int> _score = ValueNotifier(0);
+  final ValueNotifier<int?> _secondsLeft = ValueNotifier(null);
+  final ValueNotifier<bool> _over = ValueNotifier(false);
+
+  /// The score, for the HUD. It notifies only when the number changes, so
+  /// the HUD rebuilds only then — never every frame.
+  ValueListenable<int> get score => _score;
+
+  /// Whole seconds left, or null for an untimed round.
+  ValueListenable<int?> get secondsLeft => _secondsLeft;
+
+  ValueListenable<bool> get over => _over;
+
+  int get currentScore => _score.value;
+  bool get isOver => _over.value;
+
+  void setScore(int value) {
+    if (value != _score.value) _score.value = value;
+  }
+
+  void addScore(int points) => setScore(_score.value + points);
+
+  /// Game time since the round started, in seconds.
+  double get elapsed => _elapsed;
+  double _elapsed = 0;
+
+  /// Game-time timers. They run only while the game does.
+  final GameTimers timers = GameTimers();
+
+  /// Whether input should do anything right now.
+  ///
+  /// False once the round has ended (including the linger), and while the
+  /// engine is paused. A finger lifted behind the pause menu, or a drop that
+  /// lands after the buzzer, must never score.
+  bool get acceptingInput => !isOver && !isPaused;
+
+  /// How far the screen shows beyond the play area on each side, in world
+  /// units: x on wide screens, y on tall ones.
+  final Vector2 bleed = Vector2.zero();
+
+  /// The screen edges covered by the HUD and the safe area, in logical
+  /// pixels. Set by the stage; read through [hudInsetsInWorld].
+  EdgeInsets hudInsets = EdgeInsets.zero;
+
+  /// [hudInsets] in world units, so play can be kept out from under the HUD.
+  EdgeInsets get hudInsetsInWorld {
+    final zoom = camera.viewfinder.zoom;
+    if (zoom <= 0) return EdgeInsets.zero;
+    // The bleed is already off the play area; only what is left covers it.
+    double over(double inset, double margin) =>
+        (inset / zoom - margin).clamp(0, double.infinity).toDouble();
+    return EdgeInsets.fromLTRB(
+      over(hudInsets.left, bleed.x),
+      over(hudInsets.top, bleed.y),
+      over(hudInsets.right, bleed.x),
+      over(hudInsets.bottom, bleed.y),
+    );
+  }
+
+  late final Shaker shaker = Shaker(bleed);
+
+  @override
+  void onGameResize(Vector2 size) {
+    super.onGameResize(size);
+    if (size.x <= 0 || size.y <= 0) return;
+    final zoomX = size.x / worldWidth;
+    final zoomY = size.y / worldHeight;
+    final zoom = zoomX < zoomY ? zoomX : zoomY;
+    camera.viewfinder.zoom = zoom;
+    bleed.setValues(
+      (size.x / zoom - worldWidth) / 2,
+      (size.y / zoom - worldHeight) / 2,
+    );
+  }
+
+  @override
+  Future<void> onLoad() async {
+    await super.onLoad();
+    camera.viewfinder.anchor = Anchor.topLeft;
+    camera.viewfinder.add(shaker);
+    _elapsed = config.resume?.elapsed ?? 0;
+    final limit = timeLimit;
+    _secondsLeft.value = limit == null
+        ? null
+        : (limit - _elapsed).clamp(0, limit).ceil();
+  }
+
+  /// Ends the round. Safe to call more than once.
+  void endRound() {
+    if (_over.value) return;
+    _over.value = true;
+    onRoundEnded();
+  }
+
+  /// Hook for a game to celebrate or tidy up as its round ends: release any
+  /// held object, stop spawning.
+  void onRoundEnded() {}
+
+  /// Called by the stage when the engine pauses. Release anything a finger
+  /// is holding: a drag that was in flight must not resume on its own.
+  void onPaused() {}
+
+  /// What this round did, for achievements and stats: counts, streaks.
+  /// Keys are the game's own; see `RoundFacts` in game_entry.dart.
+  Map<String, num> get facts => const {};
+
+  /// The model's state, for Continue. Null means this game cannot be
+  /// resumed mid-round, and the menu offers New game only.
+  Map<String, Object?>? saveState() => null;
+
+  double _stop = 0;
+  double _lingered = 0;
+  bool _reported = false;
+
+  /// Freeze the world for [seconds] on an impact: about 0.05 s for a medium
+  /// hit, up to 0.15 s for a large one. The round clock freezes too, and an
+  /// overlapping stop takes the longer of the two, never the sum.
+  void hitStop(double seconds) {
+    if (seconds > _stop) _stop = seconds;
+  }
+
+  bool get isStopped => _stop > 0;
+
+  /// Shake the camera by [tier]; nothing with reduced motion on.
+  void shake(FeedbackTier tier) => shaker.addTrauma(feedback.trauma(tier));
+
+  @override
+  // super.update runs once per step, inside _step: splitting a long frame
+  // into steps is the point, so it is not called here directly.
+  // ignore: must_call_super
+  void update(double dt) {
+    var left = dt > maxFrame ? maxFrame : dt;
+    while (left > 0) {
+      final step = left > maxStep ? maxStep : left;
+      left -= step;
+      _step(step);
+    }
+  }
+
+  void _step(double dt) {
+    if (_stop > 0) {
+      // Hit-stop: the world and the round clock hold still. The shake keeps
+      // decaying, so the camera never freezes off centre. A stop that ends
+      // partway through a step hands the rest of the step back to play.
+      final held = dt < _stop ? dt : _stop;
+      _stop -= held;
+      shaker.update(held);
+      dt -= held;
+      if (dt <= 0) return;
+    }
+    super.update(dt);
+    timers.update(dt);
+    if (_over.value) {
+      _lingered += dt;
+      if (!_reported && _lingered >= endLinger) {
+        _reported = true;
+        onFinished?.call(_score.value);
+      }
+      return;
+    }
+    _elapsed += dt;
+    final limit = timeLimit;
+    if (limit == null) return;
+    final secondsLeft = (limit - _elapsed).clamp(0, limit).ceil();
+    if (secondsLeft != _secondsLeft.value) _secondsLeft.value = secondsLeft;
+    if (_elapsed >= limit) endRound();
+  }
+
+  /// A keyboard key or gamepad button, already mapped to an action.
+  ///
+  /// Return true when the action was used. Called only while input is
+  /// accepted; pausing is the stage's job, not the game's.
+  bool onAction(GameAction action, {required bool down}) => false;
+
+  /// Actions currently held, for games that move while a key is down.
+  final Set<GameAction> heldActions = {};
+
+  @override
+  KeyEventResult onKeyEvent(
+    KeyEvent event,
+    Set<LogicalKeyboardKey> keysPressed,
+  ) {
+    final action = actionFor(event.logicalKey);
+    if (action == null || action == GameAction.pause) {
+      return KeyEventResult.ignored;
+    }
+    if (event is KeyUpEvent) {
+      heldActions.remove(action);
+      if (!acceptingInput) return KeyEventResult.ignored;
+      return onAction(action, down: false)
+          ? KeyEventResult.handled
+          : KeyEventResult.ignored;
+    }
+    if (event is KeyDownEvent || event is KeyRepeatEvent) {
+      if (!acceptingInput) return KeyEventResult.ignored;
+      final first = heldActions.add(action);
+      if (!first) return KeyEventResult.handled;
+      return onAction(action, down: true)
+          ? KeyEventResult.handled
+          : KeyEventResult.ignored;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  // The notifiers are deliberately not disposed in onRemove: the Flutter HUD
+  // may still be unsubscribing in the same frame the game is detached, and a
+  // listenable with no listeners left is simply collected.
+}

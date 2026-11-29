@@ -124,6 +124,16 @@ lib/
     appwrite/                client, failures, base repository
 {{/appwrite}}
   l10n/                      app_en.arb, app_ne.arb, generated output
+{{#game}}
+  game/                      the game: everything Flame touches
+    kit/                     base game, game clock, feedback, juice, input,
+                             difficulty, hint hand, sfx, music, art loader
+    games/<id>/              one folder per game: a pure model + its view
+    records/                 leaderboard, saved rounds{{#dailyChallenge}}, daily{{/dailyChallenge}}{{#achievements}}, achievements{{/achievements}}{{#passAndPlay}}, players{{/passAndPlay}}
+    state/                   game prefs, providers, the audio scope
+    registry.dart            every game  ← REGISTRY
+  sandbox.dart               debug entry: straight into a game at any seed
+{{/game}}
   features/
     <feature>/               one folder per feature
 {{#onboarding}}
@@ -144,6 +154,43 @@ code. That is what lets two features be added without touching the same lines.
 | `core/bootstrap.dart` | you need async work before the first frame, or a resource handed to a provider |
 | `core/router/routes.dart` + `router.dart` | you add a screen |
 | `features/settings/tiles.dart` | you add a settings row |
+{{#game}}
+| `game/registry.dart` | you add a game |
+
+### The game
+
+{{appName}} is a Flame game. It opens onto {{#collection}}a picker of games, each with its own menu{{/collection}}{{^collection}}its own main menu{{/collection}} —
+Continue, Play,{{#dailyChallenge}} today's challenge,{{/dailyChallenge}}{{#passAndPlay}} Pass & Play,{{/passAndPlay}} Scores, Settings, sound and music, and Exit where
+the platform allows one — with no tab bar anywhere.
+
+**Read [docs/GAME_UI_GUIDELINES.md](docs/GAME_UI_GUIDELINES.md) before you
+design a screen, a mechanic or a sound.** It is the same text as the
+`game-app-guidelines` skill.
+
+A game is two files in `lib/game/games/<id>/`:
+
+- **the model** — pure Dart, no Flame: the rules, stepped by `dt`, returning
+  events that carry everything the view needs. Most tests belong here, because
+  a model plays a thousand rounds a second; `test/game/catcher_bot.dart` shows
+  how simulated players with human limits balance one.
+- **the view** — a `BaseGame` subclass and its `World`: draws the model and
+  turns touches and keys into moves.
+
+The kit in `lib/game/kit/` is what every game shares, and each piece is there
+because a game shipped without it went wrong:
+
+| Use | Never |
+|---|---|
+| `GameTimers` (game time) | `Future.delayed`, `Timer`, `Stopwatch` in game code |
+| `GameFeedback.fire / haptic / sound` | `HapticFeedback` or a sound player directly |
+| `RoundRandom.rules` for rules, `.effects` for particles | one `Random` for both |
+| fields built once, `RecordedScene`, `CachedNumberText` | `Paint()`, `Path()`, `TextPainter(`, `Vector2(` in `render` / `update` |
+| `acceptingInput` at the top of every handler | input that scores behind the pause menu |
+| `SinglePointer`, one release path for end *and* cancel | a drag cancel handled differently from an end |
+| `Difficulty.lerp(easiest, hardest)` for every knob | different rules or lives per player |
+
+`test/game/hygiene_test.dart` enforces the first four rows' "Never" column.
+{{/game}}
 
 ## 6. Conventions
 
@@ -412,6 +459,32 @@ Two consequences worth knowing:
 {{/devSuffix}}
 
 ## 11. Common tasks
+
+{{#game}}
+### Replace the sample game
+
+1. Copy `lib/game/games/catcher/` to `lib/game/games/<id>/`, and rename.
+2. Write the rules in the model; keep Flame out of it.
+3. Point the entry in `lib/game/registry.dart` at it, with its own `id`,
+   picture, colour and title string (both `.arb` files).
+4. Copy `test/game/catcher_model_test.dart` and `catcher_game_test.dart`, and
+   keep the bot tests: an idle player must neither win nor stall.
+5. Delete Catcher when nothing refers to it. Records are keyed by `id`, so
+   never reuse a shipped one for a different game.
+
+### Add a sound
+
+Add a value to `Sfx` (`lib/game/kit/sfx.dart`), a synth for it in
+`tool/gen_sfx.dart`, then `dart run tool/gen_sfx.dart`. Play it through
+`feedback.fire(Sfx.x, FeedbackTier.small)`. The hygiene test fails until the
+file exists.
+
+### Tune difficulty
+
+`flutter run -t lib/sandbox.dart --dart-define=LEVEL=0.9 --dart-define=SEED=7`
+starts straight into a round at that level and seed — the same round every
+time. Change the knobs in the model, then check the bot tests still hold.
+{{/game}}
 
 ### Add a screen
 

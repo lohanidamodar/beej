@@ -96,6 +96,27 @@ class FlutterTool {
     }
   }
 
+  /// `dart run <script>` inside [directory], with the `dart` beside this
+  /// `flutter`. For a generated project's own tools, such as a game's
+  /// sound synthesiser.
+  Future<ProcessRunResult> dartRun(String directory, String script) async {
+    try {
+      final result = await Process.run(
+        _dartExecutable(),
+        ['run', script],
+        workingDirectory: directory,
+        environment: const {'TERM': 'dumb'},
+      );
+      return ProcessRunResult(
+        exitCode: result.exitCode,
+        stdout: result.stdout.toString(),
+        stderr: result.stderr.toString(),
+      );
+    } on ProcessException catch (e) {
+      return ProcessRunResult(exitCode: 1, stdout: '', stderr: e.message);
+    }
+  }
+
   /// The `dart` next to this `flutter`, falling back to PATH.
   String _dartExecutable() {
     final resolved = _resolveOnPath(executable);

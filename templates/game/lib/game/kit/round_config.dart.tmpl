@@ -1,0 +1,77 @@
+import 'dart:math';
+
+import 'difficulty.dart';
+import 'feedback.dart';
+
+/// What kind of round this is.
+enum RoundMode {
+  /// An ordinary round: scored and recorded.
+  normal,
+{{#dailyChallenge}}
+
+  /// Today's challenge: the seed comes from the date, so every device plays
+  /// the same run all day. Recorded under its own best.
+  daily,
+{{/dailyChallenge}}
+}
+
+/// Everything a game needs to build one round.
+class RoundConfig {
+  RoundConfig({
+    required this.seed,
+    required this.difficulty,
+    required this.feedback,
+    this.mode = RoundMode.normal,
+    this.tapInsteadOfHold = false,
+    this.resume,
+  }) : random = RoundRandom(seed);
+
+  /// The round's challenge.{{#passAndPlay}} Every player in a Pass & Play round gets
+  /// the same seed, so they face the same layout.{{/passAndPlay}}
+  final int seed;
+
+  final Difficulty difficulty;
+  final GameFeedback feedback;
+  final RoundMode mode;
+
+  /// The player asked for taps in place of press-and-hold. A game with a
+  /// hold mechanic reads this and turns each hold into a tap that toggles.
+  final bool tapInsteadOfHold;
+
+  /// Where to continue from, or null for a fresh round.
+  final ResumePoint? resume;
+
+  /// The round's random streams, all derived from [seed].
+  final RoundRandom random;
+}
+
+/// A round paused and saved, to be picked up again.
+class ResumePoint {
+  const ResumePoint({required this.elapsed, required this.state});
+
+  /// Game time already played, so the clock picks up where it stopped.
+  final double elapsed;
+
+  /// The model, as `BaseGame.saveState` wrote it.
+  final Map<String, Object?> state;
+}
+
+/// Three independent random streams from one seed.
+///
+/// **Rules** decide what happens: spawns, orders, layouts. **Looks** decide
+/// what things look like. **Effects** feed particles and shake. They are
+/// separate because a setting that changes how many effects are drawn —
+/// reduced motion cuts particles to a quarter — must never change what the
+/// rules draw next. With one shared stream, turning on reduced motion gave a
+/// different round from the same seed, and a Pass & Play round stopped being
+/// the same challenge for everyone.
+class RoundRandom {
+  RoundRandom(int seed)
+    : rules = Random(seed),
+      looks = Random(seed ^ 0x5bd1e995),
+      effects = Random(seed ^ 0x27d4eb2f);
+
+  final Random rules;
+  final Random looks;
+  final Random effects;
+}

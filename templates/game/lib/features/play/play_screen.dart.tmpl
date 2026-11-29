@@ -1,0 +1,339 @@
+import 'dart:math';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/router/navigation.dart';
+import '../../core/router/routes.dart';
+import '../../game/game_entry.dart';
+import '../../game/kit/base_game.dart';
+{{#dailyChallenge}}
+import '../../game/kit/difficulty.dart';
+{{/dailyChallenge}}
+import '../../game/kit/feedback.dart';
+import '../../game/kit/round_config.dart';
+import '../../game/kit/sfx.dart';
+{{#dailyChallenge}}
+import '../../game/records/daily.dart';
+{{/dailyChallenge}}
+{{#passAndPlay}}
+import '../../game/records/pass_and_play.dart';
+import '../../game/records/players.dart';
+{{/passAndPlay}}
+import '../../game/records/records.dart';
+import '../../game/records/saved_round.dart';
+import '../../game/registry.dart';
+import '../../game/state/game_prefs.dart';
+import '../../game/state/game_providers.dart';
+{{#passAndPlay}}
+import '../../l10n/app_localizations.dart';
+{{/passAndPlay}}
+import 'game_stage.dart';
+{{#passAndPlay}}
+import 'pass_and_play_views.dart';
+{{/passAndPlay}}
+import 'results_view.dart';
+
+/// One round, start to finish{{#passAndPlay}} — or, in Pass & Play, one turn per player{{/passAndPlay}}.
+///
+/// The screen only shows what stage the round is at. The round itself is
+/// built from the registry, saved when it pauses (for Continue), and
+/// recorded when it ends.
+class PlayScreen extends ConsumerStatefulWidget {
+  const PlayScreen({
+    required this.gameId,
+    this.start = PlayStart.fresh,
+    super.key,
+  });
+
+  final String gameId;
+  final PlayStart start;
+
+  @override
+  ConsumerState<PlayScreen> createState() => _PlayScreenState();
+}
+
+class _PlayScreenState extends ConsumerState<PlayScreen> {
+  final Random _seeds = Random();
+
+  GameEntry? _entry;
+  BaseGame? _game;
+  bool _started = false;
+  RoundMode _mode = RoundMode.normal;
+
+  /// A new key per round, so a restart builds a fresh stage.
+  GlobalKey<GameStageState> _stage = GlobalKey();
+
+  int? _score;
+  RoundOutcome? _outcome;
+{{#passAndPlay}}
+
+  PassAndPlaySession? _session;
+  bool get _party => widget.start == PlayStart.party;
+{{/passAndPlay}}
+
+  @override
+  void initState() {
+    super.initState();
+    _entry = gameById(widget.gameId);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The first round needs the context's media query (reduced motion), so
+    // it is built here rather than in initState.
+    // Once: dependencies change again later (a rotation, a locale), and
+    // that must not start another round behind the results screen.
+    if (_started) return;
+    _started = true;
+    if (_entry != null{{#passAndPlay}} && !_party{{/passAndPlay}}) {
+      _game = _build(widget.start);
+    }
+  }
+
+  GameFeedback _feedback() => GameFeedback(
+    prefs: ref.read(gamePrefsProvider).effective(context),
+    sfx: ref.read(sfxPlayerProvider),
+  );
+
+  BaseGame _build(PlayStart start{{#passAndPlay}}, {Player? player, int? seed}{{/passAndPlay}}) {
+    final entry = _entry!;
+    final records = ref.read(recordsProvider.notifier);
+    final saves = ref.read(savedRoundsProvider.notifier);
+    final prefs = ref.read(gamePrefsProvider);
+
+    var config = RoundConfig(
+      seed: _seeds.nextInt(1 << 31),
+      difficulty: records.difficultyFor(entry.id),
+      feedback: _feedback(),
+      tapInsteadOfHold: prefs.tapInsteadOfHold,
+    );
+    switch (start) {
+      case PlayStart.fresh:
+        // A new round replaces whatever was saved.
+        saves.clear(entry.id);
+      case PlayStart.resume:
+        final saved = saves.of(entry.id);
+        if (saved != null) {
+          config = RoundConfig(
+            seed: saved.seed,
+            difficulty: saved.difficulty,
+            feedback: config.feedback,
+            mode: saved.mode,
+            tapInsteadOfHold: prefs.tapInsteadOfHold,
+            resume: saved.resumePoint,
+          );
+        }
+{{#dailyChallenge}}
+      case PlayStart.daily:
+        // The same run for everyone today: the seed is the date, and the
+        // difficulty is fixed rather than following one player's history.
+        saves.clear(entry.id);
+        config = RoundConfig(
+          seed: dailySeed(ref.read(clockProvider)(), entry.id),
+          difficulty: const Difficulty(0.5),
+          feedback: config.feedback,
+          mode: RoundMode.daily,
+          tapInsteadOfHold: prefs.tapInsteadOfHold,
+        );
+{{/dailyChallenge}}
+{{#passAndPlay}}
+      case PlayStart.party:
+        // Every turn shares the round's seed; difficulty follows the player.
+        config = RoundConfig(
+          seed: seed!,
+          difficulty: records.difficultyFor(
+            entry.id,
+            playerId: player!.id,
+            band: player.band,
+          ),
+          feedback: config.feedback,
+          tapInsteadOfHold: prefs.tapInsteadOfHold,
+        );
+{{/passAndPlay}}
+    }
+    _mode = config.mode;
+    _stage = GlobalKey();
+    final game = ref.read(gameFactoryProvider)(entry, config);
+    game.onFinished = _finished;
+    config.feedback.sound(Sfx.start);
+    return game;
+  }
+
+  /// The round paused: keep it, so the menu can offer Continue.
+  void _save() {
+    final game = _game;
+    final entry = _entry;
+    if (game == null || entry == null || game.isOver{{#passAndPlay}} || _party{{/passAndPlay}}) return;
+    final state = game.saveState();
+    if (state == null) return;
+    ref
+        .read(savedRoundsProvider.notifier)
+        .save(
+          SavedRound(
+            gameId: entry.id,
+            seed: game.config.seed,
+            mode: game.config.mode,
+            difficulty: game.config.difficulty,
+            elapsed: game.elapsed,
+            score: game.currentScore,
+            state: state,
+            savedAt: ref.read(clockProvider)(),
+          ),
+        );
+  }
+
+  void _finished(int score) {
+    final entry = _entry!;
+    final game = _game!;
+    ref.read(savedRoundsProvider.notifier).clear(entry.id);
+{{#passAndPlay}}
+    final session = _session;
+    if (session != null) {
+      final outcome = ref
+          .read(recordsProvider.notifier)
+          .finishRound(
+            entry,
+            score: score,
+            mode: _mode,
+            facts: game.facts,
+            playerId: session.current.id,
+          );
+      if (outcome.newBest) game.feedback.fire(Sfx.record, FeedbackTier.large);
+      setState(() {
+        _session = session.finishTurn(score);
+        _score = score;
+        _outcome = outcome;
+        _game = null;
+      });
+      return;
+    }
+{{/passAndPlay}}
+    final outcome = ref
+        .read(recordsProvider.notifier)
+        .finishRound(entry, score: score, mode: _mode, facts: game.facts);
+    if (outcome.newBest) game.feedback.fire(Sfx.record, FeedbackTier.large);
+    setState(() {
+      _score = score;
+      _outcome = outcome;
+      _game = null;
+    });
+  }
+
+  void _again() {
+    setState(() {
+      _score = null;
+      _outcome = null;
+      _game = _build(
+        {{#dailyChallenge}}_mode == RoundMode.daily ? PlayStart.daily : {{/dailyChallenge}}PlayStart.fresh,
+      );
+    });
+  }
+
+  void _quit() => context.back();
+{{#passAndPlay}}
+
+  void _startParty(List<Player> players) {
+    setState(() {
+      _session = PassAndPlaySession.start(
+        gameId: _entry!.id,
+        players: players,
+        seed: _seeds.nextInt(1 << 31),
+        higherIsBetter: _entry!.higherIsBetter,
+      );
+    });
+  }
+
+  void _beginTurn() {
+    final session = _session!.begin();
+    setState(() {
+      _session = session;
+      _game = _build(
+        PlayStart.party,
+        player: session.current,
+        seed: session.seed,
+      );
+    });
+  }
+
+  void _nextTurn() {
+    setState(() {
+      _session = _session!.next();
+      _score = null;
+      _outcome = null;
+    });
+  }
+
+  void _rematch() {
+    setState(() {
+      _session = _session!.rematch(_seeds.nextInt(1 << 31));
+      _score = null;
+      _outcome = null;
+    });
+  }
+{{/passAndPlay}}
+
+  @override
+  Widget build(BuildContext context) {
+    if (_entry == null) {
+      // An id nothing ships any more, say from an old deep link.
+      return Scaffold(appBar: AppBar());
+    }
+{{#passAndPlay}}
+    if (_party) return _buildParty();
+{{/passAndPlay}}
+    final game = _game;
+    if (game != null) {
+      return GameStage(
+        key: _stage,
+        game: game,
+        onPaused: _save,
+        onRestart: () => setState(() => _game = _build(
+          {{#dailyChallenge}}_mode == RoundMode.daily ? PlayStart.daily : {{/dailyChallenge}}PlayStart.fresh,
+        )),
+        onQuit: _quit,
+      );
+    }
+    return ResultsView(
+      score: _score ?? 0,
+      outcome: _outcome!,
+      onAgain: _again,
+      onDone: _quit,
+    );
+  }
+{{#passAndPlay}}
+
+  Widget _buildParty() {
+    final l10n = AppLocalizations.of(context);
+    final session = _session;
+    if (session == null) return PlayerPicker(onStart: _startParty);
+    switch (session.stage) {
+      case TurnStage.handoff:
+        return HandoffView(player: session.current, onGo: _beginTurn);
+      case TurnStage.playing:
+        return GameStage(
+          key: _stage,
+          game: _game!,
+          onQuit: _quit,
+          who: PlayerChip(player: session.current),
+        );
+      case TurnStage.turnResult:
+        return ResultsView(
+          score: _score ?? 0,
+          outcome: _outcome!,
+          who: PlayerChip(player: session.current, size: 64),
+          againLabel: session.isLastTurn ? l10n.turnScores : l10n.turnNext,
+          onAgain: _nextTurn,
+          onDone: _quit,
+        );
+      case TurnStage.roundResult:
+        return StandingsView(
+          session: session,
+          onRematch: _rematch,
+          onDone: _quit,
+        );
+    }
+  }
+{{/passAndPlay}}
+}

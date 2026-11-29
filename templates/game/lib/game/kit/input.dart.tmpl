@@ -1,0 +1,93 @@
+import 'package:flame/components.dart' show Vector2;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
+
+/// What the player means, whatever they pressed it with.
+///
+/// Gameplay reads actions, never keys, so the keyboard, a gamepad and a
+/// remote all work and a rebinding screen is one map away.
+enum GameAction { left, right, up, down, primary, pause }
+
+/// The default bindings. Arrows and WASD move; Space and Enter are the
+/// primary action; Escape, P and a gamepad's Start pause.
+///
+/// Android reports gamepad buttons and the d-pad as these logical keys, so a
+/// controller works with no plugin.
+final Map<LogicalKeyboardKey, GameAction> defaultBindings = {
+  LogicalKeyboardKey.arrowLeft: GameAction.left,
+  LogicalKeyboardKey.keyA: GameAction.left,
+  LogicalKeyboardKey.arrowRight: GameAction.right,
+  LogicalKeyboardKey.keyD: GameAction.right,
+  LogicalKeyboardKey.arrowUp: GameAction.up,
+  LogicalKeyboardKey.keyW: GameAction.up,
+  LogicalKeyboardKey.arrowDown: GameAction.down,
+  LogicalKeyboardKey.keyS: GameAction.down,
+  LogicalKeyboardKey.space: GameAction.primary,
+  LogicalKeyboardKey.enter: GameAction.primary,
+  LogicalKeyboardKey.gameButtonA: GameAction.primary,
+  LogicalKeyboardKey.escape: GameAction.pause,
+  LogicalKeyboardKey.keyP: GameAction.pause,
+  LogicalKeyboardKey.gameButtonStart: GameAction.pause,
+};
+
+GameAction? actionFor(
+  LogicalKeyboardKey key, [
+  Map<LogicalKeyboardKey, GameAction>? bindings,
+]) => (bindings ?? defaultBindings)[key];
+
+/// Follows one finger and ignores the rest.
+///
+/// For a game that steers one thing: a second finger must not take over, and
+/// a drag that ends *or is cancelled* — the app went to the background, a
+/// system gesture took over — must release the same way. A cancel handled
+/// differently from an end is how a held object ends up floating forever.
+class SinglePointer {
+  int? _id;
+
+  int? get id => _id;
+  bool get isHeld => _id != null;
+
+  /// Start following [pointerId], unless another finger already leads.
+  bool start(int pointerId) {
+    if (_id != null) return false;
+    _id = pointerId;
+    return true;
+  }
+
+  /// Whether an event from [pointerId] belongs to the followed finger.
+  bool owns(int pointerId) => _id == pointerId;
+
+  /// The finger lifted or the drag was cancelled: the same path for both.
+  /// True when it was the followed finger.
+  bool release(int pointerId) {
+    if (_id != pointerId) return false;
+    _id = null;
+    return true;
+  }
+
+  /// Let go of whatever is held: on pause and at the end of a round.
+  void reset() => _id = null;
+}
+
+/// The nearest of [targets] to [point] within [radius] world units, or null.
+///
+/// Small, moving targets are hard for small fingers. Route a tap to the
+/// nearest target in reach instead of requiring a hit on its exact shape:
+/// a 48 dp reach is the usual floor, so convert it to world units with the
+/// game's zoom.
+T? nearestWithin<T>(
+  Vector2 point,
+  Iterable<T> targets,
+  Vector2 Function(T) positionOf, {
+  required double radius,
+}) {
+  T? best;
+  var bestDistance = radius * radius;
+  for (final target in targets) {
+    final distance = positionOf(target).distanceToSquared(point);
+    if (distance <= bestDistance) {
+      bestDistance = distance;
+      best = target;
+    }
+  }
+  return best;
+}

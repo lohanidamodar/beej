@@ -1,0 +1,49 @@
+import 'dart:ui';
+
+/// The game's painted colours: the canvas world, not the app's UI.
+///
+/// Game art is drawn on the Flame canvas, so it sits outside the app's
+/// colour scheme on purpose. Nothing here colours UI text; menus, the HUD
+/// and every screen keep taking colour from the theme
+/// (`lib/core/theme/tokens.dart`), which is what keeps them legible in both
+/// themes. Change these to restyle the game; see docs/GAME_UI_GUIDELINES.md
+/// for the art-direction rules.
+abstract final class GamePalette {
+  // --- The scene ---
+  static const Color sky = Color(0xFF1F2A44);
+  static const Color skyLight = Color(0xFF34466E);
+  static const Color ground = Color(0xFF2E3B2F);
+  static const Color groundLight = Color(0xFF4A5E46);
+
+  // --- Things that play ---
+  /// What the player controls. The brightest, warmest thing on screen.
+  static const Color player = Color(0xFFFFC53D);
+  static const Color playerShade = Color(0xFFD99A12);
+
+  /// Things to catch or touch: good things are round and bright.
+  static const Color good = Color(0xFF4CC38A);
+  static const Color goodShade = Color(0xFF2E9466);
+
+  /// Things to avoid: spiky, and never only told apart by colour.
+  static const Color danger = Color(0xFFE5484D);
+
+  // --- Feedback ---
+  static const Color gold = Color(0xFFFFD66B);
+  static const Color text = Color(0xFFFFFFFF);
+
+  /// Outlines and text shadows: the dark edge that keeps a white ring or a
+  /// number readable on a light patch of scene.
+  static const Color ink = Color(0xFF14161F);
+  static const Color shadow = Color(0x33000000);
+
+  /// Confetti and reward glints.
+  static const List<Color> celebration = [gold, good, Color(0xFF6CA8FF), text];
+
+  /// The font for numbers drawn on the canvas. Null is the platform font.
+  ///
+  /// To match the HUD, bundle a font as a plain family in pubspec.yaml (not
+  /// through google_fonts: a canvas `TextPaint` cannot wait for a font to
+  /// download mid-frame), register its licence with `LicenseRegistry`, and
+  /// name the family here.
+  static const String? hudFont = null;
+}

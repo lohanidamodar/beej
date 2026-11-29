@@ -1,0 +1,398 @@
+import 'package:flame/game.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+import 'package:flutter/services.dart'
+    show
+        KeyDownEvent,
+        LogicalKeyboardKey,
+        SystemChrome,
+        SystemUiMode;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+{{#picons}}
+import 'package:picons/picons.dart';
+{{/picons}}
+
+import '../../core/theme/tokens.dart';
+import '../../game/kit/base_game.dart';
+import '../../game/kit/input.dart';
+import '../../game/state/game_prefs.dart';
+import '../../l10n/app_localizations.dart';
+import '../game_ui/audio_toggles.dart';
+import '../game_ui/game_buttons.dart';
+
+/// A round in progress: the game, the HUD over it, and the pause overlay.
+///
+/// Pausing calls `pauseEngine`, which stops `update` — and with it the game
+/// clock, every game-time timer and the model — until play resumes. Leaving
+/// the app, Back, Escape, P and a gamepad's Start all pause, so a device put
+/// down mid-round never runs out the clock.
+///
+/// The overlay is modal: while it is up, the game and the HUD under it can
+/// take neither focus nor a screen reader, and "keep playing" has focus, so
+/// a keyboard, gamepad or switch user lands on it and cannot wander behind.
+class GameStage extends ConsumerStatefulWidget {
+  const GameStage({
+    required this.game,
+    required this.onQuit,
+    this.onPaused,
+    this.onRestart,
+    this.who,
+    super.key,
+  });
+
+  final BaseGame game;
+  final VoidCallback onQuit;
+
+  /// The round just paused: the moment to save it for Continue.
+  final VoidCallback? onPaused;
+
+  /// Start the round again. Null hides the button{{#passAndPlay}} (Pass & Play: a retry
+  /// would not be the same contest){{/passAndPlay}}.
+  final VoidCallback? onRestart;
+
+  /// Who is playing, shown at the start of the HUD.
+  final Widget? who;
+
+  @override
+  ConsumerState<GameStage> createState() => GameStageState();
+}
+
+class GameStageState extends ConsumerState<GameStage> {
+  late final AppLifecycleListener _lifecycle;
+  final FocusNode _gameFocus = FocusNode(debugLabel: 'game');
+  bool _paused = false;
+
+  bool get paused => _paused;
+
+  /// Height of the HUD row, so the game can keep play out from under it.
+  static const double hudHeight = 72;
+
+  static bool get _immersive =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onHide: pause, onInactive: pause);
+    // Full screen while playing: the system bars come back with a swipe
+    // from the edge, and for good when the round ends.
+    if (_immersive) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_immersive) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
+    _lifecycle.dispose();
+    _gameFocus.dispose();
+    super.dispose();
+  }
+
+  void pause() {
+    if (_paused || widget.game.isOver || !mounted) return;
+    widget.game.pauseEngine();
+    widget.game.onPaused();
+    setState(() => _paused = true);
+    widget.onPaused?.call();
+  }
+
+  void resume() {
+    if (!_paused) return;
+    widget.game.resumeEngine();
+    setState(() => _paused = false);
+    _gameFocus.requestFocus();
+  }
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (actionFor(event.logicalKey) != GameAction.pause &&
+        event.logicalKey != LogicalKeyboardKey.goBack) {
+      return KeyEventResult.ignored;
+    }
+    _paused ? resume() : pause();
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final padding = MediaQuery.paddingOf(context);
+    // The HUD and the notch cover the top of the screen; tell the game.
+    widget.game.hudInsets = EdgeInsets.fromLTRB(
+      padding.left,
+      padding.top + hudHeight,
+      padding.right,
+      padding.bottom,
+    );
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _paused ? resume() : pause();
+      },
+      child: Focus(
+        onKeyEvent: _onKey,
+        child: Scaffold(
+          backgroundColor: const Color(0xFF000000),
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              ExcludeFocus(
+                excluding: _paused,
+                child: ExcludeSemantics(
+                  excluding: _paused,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      GameWidget(
+                        game: widget.game,
+                        focusNode: _gameFocus,
+                        autofocus: true,
+                      ),
+                      // Inset to the safe area: a notch or a rounded corner
+                      // never hides the score or the pause button.
+                      Align(
+                        alignment: Alignment.topCenter,
+                        child: SafeArea(
+                          child: Padding(
+                            padding: const EdgeInsets.all(Spacing.sm),
+                            child: _Hud(
+                              game: widget.game,
+                              who: widget.who,
+                              onPause: pause,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_paused)
+                Positioned.fill(
+                  child: _PauseOverlay(
+                    onResume: resume,
+                    onRestart: widget.onRestart,
+                    onQuit: widget.onQuit,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Who is playing, the score, the time left, and pause.
+///
+/// Driven by the game's listenables, so each pill rebuilds only when its own
+/// number changes, never every frame.
+class _Hud extends StatelessWidget {
+  const _Hud({required this.game, required this.onPause, this.who});
+
+  final BaseGame game;
+  final VoidCallback onPause;
+  final Widget? who;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Row(
+      children: [
+        // The name is the one thing that gives way: numbers never wrap or
+        // shrink, so the score and the clock stay readable at any width.
+        Expanded(
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            // Only as tall as its child. Without this the Align takes all
+            // the height it is offered and the HUD lands mid-screen.
+            heightFactor: 1,
+            child: who ?? const SizedBox.shrink(),
+          ),
+        ),
+        ValueListenableBuilder<int>(
+          valueListenable: game.score,
+          builder: (_, score, _) => _Pill(
+            icon: {{iconScore}},
+            value: score,
+            label: l10n.hudScore(score),
+          ),
+        ),
+        ValueListenableBuilder<int?>(
+          valueListenable: game.secondsLeft,
+          builder: (_, seconds, _) => seconds == null
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsetsDirectional.only(start: Spacing.sm),
+                  child: _Pill(
+                    // Hurry is a different picture, not only a colour.
+                    icon: seconds <= 10 ? {{iconHurry}} : {{iconTimer}},
+                    value: seconds,
+                    label: l10n.hudTimeLeft(seconds),
+                    urgent: seconds <= 10,
+                  ),
+                ),
+        ),
+        const SizedBox(width: Spacing.sm),
+        RoundButton(
+          icon: {{iconPause}},
+          label: l10n.hudPause,
+          onPressed: onPause,
+        ),
+      ],
+    );
+  }
+}
+
+class _Pill extends ConsumerWidget {
+  const _Pill({
+    required this.icon,
+    required this.value,
+    required this.label,
+    this.urgent = false,
+  });
+
+  final IconData icon;
+  final int value;
+  final String label;
+  final bool urgent;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final background = urgent ? scheme.errorContainer : scheme.inverseSurface;
+    final foreground = urgent
+        ? scheme.onErrorContainer
+        : scheme.onInverseSurface;
+    final calm = ref.watch(gamePrefsProvider).effective(context).reducedMotion;
+
+    Widget number = Text(
+      '$value',
+      maxLines: 1,
+      softWrap: false,
+      style: theme.textTheme.headlineSmall?.copyWith(
+        color: foreground,
+        height: 1.1,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+    if (urgent && !calm) {
+      // A new number arrives a touch big and settles: once per change, a
+      // scale of a few percent, never a flash.
+      number = TweenAnimationBuilder<double>(
+        key: ValueKey(value),
+        tween: Tween(begin: 1.15, end: 1),
+        duration: Motion.slow,
+        curve: Curves.easeOutBack,
+        builder: (_, scale, child) =>
+            Transform.scale(scale: scale, child: child),
+        child: number,
+      );
+    }
+
+    return Semantics(
+      container: true,
+      label: label,
+      excludeSemantics: true,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: Sizes.minTouchTarget),
+        padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
+        decoration: BoxDecoration(
+          color: background.withValues(alpha: 0.94),
+          borderRadius: BorderRadius.circular(Radii.pill),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: foreground, size: 24),
+            const SizedBox(width: Spacing.xs),
+            number,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PauseOverlay extends StatelessWidget {
+  const _PauseOverlay({
+    required this.onResume,
+    required this.onQuit,
+    this.onRestart,
+  });
+
+  final VoidCallback onResume;
+  final VoidCallback onQuit;
+  final VoidCallback? onRestart;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return ColoredBox(
+      color: scheme.scrim.withValues(alpha: 0.7),
+      child: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(Spacing.xl),
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 420),
+              padding: const EdgeInsets.all(Spacing.xl),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(Radii.sheet),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      l10n.pauseTitle,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.headlineMedium,
+                    ),
+                  ),
+                  const SizedBox(height: Spacing.xl),
+                  GameButton(
+                    icon: {{iconPlay}},
+                    label: l10n.pauseResume,
+                    primary: true,
+                    autofocus: true,
+                    onPressed: onResume,
+                  ),
+                  if (onRestart != null) ...[
+                    const SizedBox(height: Spacing.md),
+                    GameButton(
+                      icon: {{iconRestart}},
+                      label: l10n.pauseRestart,
+                      onPressed: onRestart,
+                    ),
+                  ],
+                  const SizedBox(height: Spacing.md),
+                  GameButton(
+                    icon: {{iconHome}},
+                    label: l10n.pauseQuit,
+                    onPressed: onQuit,
+                  ),
+                  const SizedBox(height: Spacing.xl),
+                  const AudioToggles(),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

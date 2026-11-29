@@ -1,0 +1,95 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:{{name}}/game/kit/sfx.dart';
+
+/// Rules for game code that `flutter analyze` cannot see, each one a bug
+/// that shipped somewhere before it became a rule.
+void main() {
+  final gameFiles = Directory('lib/game')
+      .listSync(recursive: true)
+      .whereType<File>()
+      .where((f) => f.path.endsWith('.dart'))
+      .toList();
+
+  String rel(File f) => f.path.replaceAll(r'\', '/');
+
+  /// Source with comments removed, so prose about a rule never trips it.
+  String code(File f) => f
+      .readAsStringSync()
+      .split('\n')
+      .map((line) {
+        final comment = line.indexOf('//');
+        return comment < 0 ? line : line.substring(0, comment);
+      })
+      .join('\n');
+
+  test('game code never waits on the wall clock', () {
+    // Future.delayed and Timer keep counting while the game is paused or in
+    // the background, and their callbacks land at the wrong moment. Use
+    // GameTimers (game time) instead.
+    final banned = RegExp(r'Future\.delayed|\bTimer\(|Timer\.periodic|Stopwatch\(');
+    final offenders = [
+      for (final f in gameFiles)
+        if (banned.hasMatch(code(f))) rel(f),
+    ];
+    expect(offenders, isEmpty);
+  });
+
+  test('haptics only ever go through GameFeedback', () {
+    // A direct call ignores the Vibration switch.
+    final offenders = [
+      for (final f in [
+        ...gameFiles,
+        ...Directory('lib/features')
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where((f) => f.path.endsWith('.dart')),
+      ])
+        if (!rel(f).endsWith('kit/feedback.dart') &&
+            code(f).contains('HapticFeedback.'))
+          rel(f),
+    ];
+    expect(offenders, isEmpty);
+  });
+
+  test('render and update allocate nothing', () {
+    // A frame is ~16 ms; garbage made in it is collected later, as a
+    // stutter. Build paints, paths and vectors once, as fields.
+    final banned = RegExp(
+      r'\bPaint\(\)|\bPath\(\)|TextPainter\(|\bVector2\(|createShader\(',
+    );
+    final header = RegExp(r'void (render|update)\((Canvas|double) \w+\) \{');
+    final offenders = <String>[];
+    for (final f in gameFiles) {
+      final source = code(f);
+      for (final match in header.allMatches(source)) {
+        // Walk braces to the end of the method body.
+        var depth = 0;
+        var end = match.end - 1;
+        for (var i = match.end - 1; i < source.length; i++) {
+          if (source[i] == '{') depth++;
+          if (source[i] == '}') depth--;
+          if (depth == 0) {
+            end = i;
+            break;
+          }
+        }
+        final body = source.substring(match.end, end);
+        if (banned.hasMatch(body)) offenders.add('${rel(f)} ${match[1]}()');
+      }
+    }
+    expect(offenders, isEmpty);
+  });
+
+  test('every sound and its takes are on disk', () {
+    // Synthesised by tool/gen_sfx.dart. A missing file plays as silence,
+    // which nobody notices until a player does.
+    final missing = [
+      for (final sfx in Sfx.values)
+        for (var take = 0; take < sfx.variants; take++)
+          if (!File(sfx.assetFor(take)).existsSync()) sfx.assetFor(take),
+    ];
+    expect(missing, isEmpty, reason: 'run: dart run tool/gen_sfx.dart');
+  });
+}

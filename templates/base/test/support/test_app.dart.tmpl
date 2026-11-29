@@ -2,9 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+{{^game}}
 {{#picons}}
 import 'package:picons/picons.dart';
 {{/picons}}
+{{/game}}
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:{{name}}/core/app.dart';
 import 'package:{{name}}/core/hooks/analytics.dart';
@@ -12,7 +14,15 @@ import 'package:{{name}}/core/hooks/user_feedback.dart';
 import 'package:{{name}}/core/router/navigation.dart';
 import 'package:{{name}}/core/settings/app_settings.dart';
 import 'package:{{name}}/core/settings/settings_controller.dart';
+{{#game}}
+import 'package:{{name}}/features/home/home_screen.dart';
+import 'package:{{name}}/game/kit/music.dart';
+import 'package:{{name}}/game/kit/sfx.dart';
+import 'package:{{name}}/game/state/game_providers.dart';
+{{/game}}
+{{^game}}
 import 'package:{{name}}/features/shell/app_shell.dart';
+{{/game}}
 {{#onboarding}}
 import 'package:{{name}}/features/onboarding/onboarding_controller.dart';
 import 'package:{{name}}/features/onboarding/onboarding_store.dart';
@@ -47,6 +57,11 @@ Future<void> pumpApp(
   double platformTextScale = 1.0,
   Analytics analytics = const NoopAnalytics(),
   UserFeedback userFeedback = const NoopUserFeedback(),
+{{#game}}
+  GameFactory? gameFactory,
+  DateTime Function()? clock,
+  Map<String, Object> storedValues = const {},
+{{/game}}
 {{#appwrite}}
   bool signedIn = true,
 {{/appwrite}}
@@ -62,7 +77,7 @@ Future<void> pumpApp(
   tester.platformDispatcher.textScaleFactorTestValue = platformTextScale;
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
-  SharedPreferences.setMockInitialValues({});
+  SharedPreferences.setMockInitialValues({{#game}}storedValues{{/game}}{{^game}}{}{{/game}});
   PackageInfo.setMockInitialValues(
     appName: '{{appName}}',
     packageName: '{{applicationId}}',
@@ -81,6 +96,14 @@ Future<void> pumpApp(
         ),
         analyticsProvider.overrideWithValue(analytics),
         userFeedbackProvider.overrideWithValue(userFeedback),
+{{#game}}
+        // Silent: no platform channel, and no music playing under a test.
+        sfxPlayerProvider.overrideWithValue(const SilentSfxPlayer()),
+        musicPlayerProvider.overrideWithValue(const SilentMusicPlayer()),
+        if (gameFactory != null)
+          gameFactoryProvider.overrideWithValue(gameFactory),
+        if (clock != null) clockProvider.overrideWithValue(clock),
+{{/game}}
 {{#appwrite}}
         authControllerProvider.overrideWith(
           () => signedIn
@@ -103,6 +126,21 @@ Future<void> pumpApp(
   await tester.pumpAndSettle();
 }
 
+{{#game}}
+/// Open Settings the way a player would: the round button on the home
+/// screen.
+Future<void> openSettings(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('Settings'));
+  await tester.pumpAndSettle();
+}
+
+/// Push [path] over the home screen, as a tap on a menu button would.
+Future<void> openRoute(WidgetTester tester, String path) async {
+  tester.element(find.byType(HomeScreen)).pushTo<void>(path);
+  await tester.pumpAndSettle();
+}
+{{/game}}
+{{^game}}
 /// Go to the Settings destination the way a user would: through the
 /// navigation, opening the drawer first where it sits behind the hamburger.
 Future<void> openSettings(WidgetTester tester) async {
@@ -119,6 +157,7 @@ Future<void> openRoute(WidgetTester tester, String path) async {
   tester.element(find.byType(AppShell)).pushTo<void>(path);
   await tester.pumpAndSettle();
 }
+{{/game}}
 {{#appwrite}}
 
 /// Signed out, without touching the network.

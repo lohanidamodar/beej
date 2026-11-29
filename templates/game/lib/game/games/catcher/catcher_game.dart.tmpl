@@ -1,0 +1,542 @@
+import 'dart:math';
+import 'dart:ui';
+
+import 'package:flame/components.dart';
+import 'package:flame/events.dart';
+
+import '../../kit/base_game.dart';
+import '../../kit/feedback.dart';
+import '../../kit/game_timers.dart';
+import '../../kit/hint_hand.dart';
+import '../../kit/input.dart';
+import '../../kit/juice.dart';
+import '../../kit/paint_cache.dart';
+import '../../kit/palette.dart';
+import '../../kit/round_config.dart';
+import '../../kit/sfx.dart';
+import 'catcher_model.dart';
+
+/// Catcher, the sample game: move the basket, catch what is good, leave
+/// what is spiky.
+///
+/// Small on purpose. It exists to show every seam of the kit working end to
+/// end — the game clock, hit-stop, heat, the hint hand, gentle misses,
+/// feedback tiers, tap-instead-of-hold, keyboard and gamepad, Continue —
+/// and to be replaced by your gameRef. The rules live in [CatcherModel]; this
+/// file only draws them and turns touches into moves.
+class CatcherGame extends BaseGame<CatcherWorld> {
+  CatcherGame(RoundConfig config)
+    : super(config: config, world: CatcherWorld());
+
+  late final CatcherModel model = CatcherModel(
+    seed: config.seed,
+    difficulty: config.difficulty,
+    random: config.random.rules,
+  );
+
+  @override
+  double? get timeLimit => 60;
+
+  @override
+  Map<String, num> get facts => {
+    'caught': model.caught,
+    'missed': model.missed,
+    'bestHeat': model.heat.best,
+    'livesLeft': model.lives,
+  };
+
+  @override
+  Map<String, Object?>? saveState() => model.toJson();
+
+  @override
+  Future<void> onLoad() async {
+    final resume = config.resume;
+    if (resume != null) {
+      model.restore(resume.state);
+      setScore(model.score);
+    }
+    await super.onLoad();
+  }
+
+  @override
+  void onPaused() => world.releaseAll();
+
+  @override
+  void onRoundEnded() {
+    world.releaseAll();
+    feedback.fire(Sfx.finish, FeedbackTier.large);
+  }
+
+  @override
+  bool onAction(GameAction action, {required bool down}) {
+    switch (action) {
+      case GameAction.left:
+      case GameAction.right:
+        final direction = action == GameAction.left ? -1 : 1;
+        down ? world.startMove(direction) : world.stopMove();
+        return true;
+      case GameAction.up:
+      case GameAction.down:
+      case GameAction.primary:
+      case GameAction.pause:
+        return false;
+    }
+  }
+}
+
+/// The scene, and the one input surface: the whole world takes taps and
+/// drags and routes them to the basket, rather than many small hitboxes.
+class CatcherWorld extends World
+    with HasGameRef<CatcherGame>, TapCallbacks, DragCallbacks {
+  /// Where the falling area starts, in world units.
+  static const double playTop = 80;
+
+  static const double laneWidth = 400 / CatcherModel.lanes;
+
+  static double laneX(int lane) => laneWidth * (lane + 0.5);
+
+  CatcherModel get model => gameRef.model;
+  GameFeedback get feedback => gameRef.feedback;
+
+  late final _Backdrop _backdrop = _Backdrop();
+  late final _Basket _basket = _Basket();
+  final _Lives _lives = _Lives();
+  final _Ripple _ripple = _Ripple();
+  final HintHand _hint = HintHand();
+  final Map<int, _DropView> _views = {};
+
+  final SinglePointer _drag = SinglePointer();
+  double _dragX = 0;
+  GameTimer? _repeat;
+  bool _repeated = false;
+  double _idle = 0;
+
+  @override
+  Future<void> onLoad() async {
+    addAll([_backdrop, _basket, _lives, _ripple, _hint]);
+    _basket.snapTo(model.basketLane);
+    for (final drop in model.drops) {
+      _addView(drop);
+    }
+  }
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    if (gameRef.isOver) return;
+    _apply(model.step(dt));
+    gameRef.setScore(model.score);
+    _lives.lives = model.lives;
+    _updateHint(dt);
+  }
+
+  void _apply(List<CatcherEvent> events) {
+    for (final event in events) {
+      switch (event) {
+        case DropSpawned(:final drop):
+          _addView(drop);
+        case DropCaught(:final id, :final lane, :final points):
+          _views.remove(id)?.removeFromParent();
+          final at = Vector2(laneX(lane), _Basket.restY - 24);
+          add(
+            Burst(
+              position: at,
+              count: feedback.particles(FeedbackTier.small),
+              colors: GamePalette.celebration,
+              random: gameRef.config.random.effects,
+              glint: true,
+            ),
+          );
+          add(FloatingText(text: '+$points', position: at));
+          pop(_basket, amount: feedback.squash(0.22));
+          // A reward: sound and a light tap, and never a shake.
+          feedback.fire(Sfx.collect, FeedbackTier.small);
+        case DropMissed(:final id):
+          // Gentle: it fades out where it fell, with a soft sound. No shake,
+          // nothing taken from the score.
+          _views.remove(id)?.missAndFade();
+          feedback.fire(Sfx.miss, FeedbackTier.small);
+        case SpikyCaught(:final id, :final lane):
+          _views.remove(id)?.removeFromParent();
+          add(
+            Burst(
+              position: Vector2(laneX(lane), _Basket.restY - 16),
+              count: feedback.particles(FeedbackTier.medium),
+              colors: const [GamePalette.danger, GamePalette.ink],
+              random: gameRef.config.random.effects,
+            ),
+          );
+          gameRef.hitStop(0.06);
+          gameRef.shake(FeedbackTier.medium);
+          feedback.fire(Sfx.miss, FeedbackTier.large);
+        case SpikyDodged(:final id):
+          _views.remove(id)?.removeFromParent();
+        case HeatRose(:final level):
+          feedback.fire(Sfx.heat, FeedbackTier.medium);
+          add(
+            FloatingText(
+              text: 'x${level + 1}',
+              position: Vector2(200, playTop + 60),
+              color: GamePalette.gold,
+              fontSize: 40,
+            ),
+          );
+        case BasketMoved(:final lane):
+          _basket.moveTo(lane);
+        case OutOfLives():
+          gameRef.endRound();
+      }
+    }
+  }
+
+  void _addView(Drop drop) {
+    final view = _DropView(drop);
+    _views[drop.id] = view;
+    add(view);
+  }
+
+  // --- Teaching ---------------------------------------------------------
+
+  void _updateHint(double dt) {
+    _idle += dt;
+    final target = model.nextGood;
+    if (target == null ||
+        target.lane == model.basketLane ||
+        _idle < hintDelayFor(model.difficulty)) {
+      _hint.hide();
+      return;
+    }
+    // Act out the move that works: a tap on the side the drop is on.
+    final left = target.lane < model.basketLane;
+    _hint.show(HintGesture.tap, left ? _hintLeft : _hintRight);
+  }
+
+  static final Vector2 _hintLeft = Vector2(70, 600);
+  static final Vector2 _hintRight = Vector2(330, 600);
+
+  void _touched() {
+    _idle = 0;
+    _hint.hide();
+  }
+
+  // --- Moving -------------------------------------------------------------
+
+  void _nudge(int direction) => _apply(model.nudge(direction));
+
+  /// Start moving one way: one lane now, and — unless the player asked for
+  /// taps instead of holds — a lane every 0.14 s while held.
+  void startMove(int direction) {
+    if (!gameRef.acceptingInput) return;
+    _touched();
+    stopMove();
+    _nudge(direction);
+    if (gameRef.config.tapInsteadOfHold) return;
+    _repeat = gameRef.timers.after(0.3, () {
+      _repeat = gameRef.timers.every(0.14, () => _nudge(direction));
+    });
+  }
+
+  void stopMove() {
+    _repeat?.cancel();
+    _repeat = null;
+  }
+
+  /// Let go of everything held: on pause, and when the round ends. A finger
+  /// still down behind the pause menu must not keep moving the basket.
+  void releaseAll() {
+    stopMove();
+    _drag.reset();
+    gameRef.heldActions.clear();
+  }
+
+  int _directionFor(double x) => x < laneX(model.basketLane) ? -1 : 1;
+
+  @override
+  void onTapDown(TapDownEvent event) {
+    if (!gameRef.acceptingInput) return;
+    _touched();
+    // Visible within a frame, whether or not the touch becomes a move.
+    _ripple.at(event.localPosition, calm: feedback.calm);
+    if (gameRef.config.tapInsteadOfHold) return;
+    // A hold starts repeating after a moment; a quick tap moves once, on up.
+    final direction = _directionFor(event.localPosition.x);
+    _repeated = false;
+    stopMove();
+    _repeat = gameRef.timers.after(0.3, () {
+      _repeated = true;
+      _nudge(direction);
+      _repeat = gameRef.timers.every(0.14, () => _nudge(direction));
+    });
+  }
+
+  @override
+  void onTapUp(TapUpEvent event) {
+    stopMove();
+    if (!gameRef.acceptingInput) return;
+    if (!_repeated) _nudge(_directionFor(event.localPosition.x));
+    _repeated = false;
+  }
+
+  @override
+  void onTapCancel(TapCancelEvent event) {
+    stopMove();
+    _repeated = false;
+  }
+
+  @override
+  void onDragStart(DragStartEvent event) {
+    super.onDragStart(event);
+    if (!gameRef.acceptingInput || !_drag.start(event.pointerId)) return;
+    stopMove();
+    _touched();
+    _dragX = event.localPosition.x;
+  }
+
+  @override
+  void onDragUpdate(DragUpdateEvent event) {
+    if (!_drag.owns(event.pointerId) || !gameRef.acceptingInput) return;
+    _dragX += event.localDelta.x;
+    final lane = (_dragX / laneWidth).floor().clamp(0, CatcherModel.lanes - 1);
+    _apply(model.moveTo(lane));
+  }
+
+  @override
+  void onDragEnd(DragEndEvent event) {
+    super.onDragEnd(event);
+    _drag.release(event.pointerId);
+  }
+
+  @override
+  void onDragCancel(DragCancelEvent event) {
+    super.onDragCancel(event);
+    // The same path as an end: a cancel handled differently is how a held
+    // thing gets left behind.
+    _drag.release(event.pointerId);
+  }
+}
+
+// --- Pictures ---------------------------------------------------------------
+
+/// Sky, ground and lane marks, recorded once and replayed. It fills the
+/// bleed too, so a tall phone or a wide window has no empty bands.
+class _Backdrop extends Component with HasGameRef<CatcherGame> {
+  final RecordedScene _scene = RecordedScene();
+  final Vector2 _recordedFor = Vector2.zero();
+
+  void _record() {
+    final b = gameRef.bleed;
+    _recordedFor.setFrom(b);
+    _scene.record((canvas) {
+      final full = Rect.fromLTWH(-b.x, -b.y, 400 + 2 * b.x, 720 + 2 * b.y);
+      canvas.drawRect(
+        full,
+        Paint()
+          ..shader = Gradient.linear(
+            Offset(0, full.top),
+            Offset(0, full.bottom),
+            const [GamePalette.skyLight, GamePalette.sky],
+          ),
+      );
+      canvas.drawRect(
+        Rect.fromLTWH(full.left, 664, full.width, full.bottom - 664),
+        Paint()..color = GamePalette.ground,
+      );
+      final lane = Paint()
+        ..color = const Color(0x14FFFFFF)
+        ..strokeWidth = 2;
+      for (var i = 1; i < CatcherModel.lanes; i++) {
+        final x = CatcherWorld.laneWidth * i;
+        canvas.drawLine(
+          Offset(x, CatcherWorld.playTop),
+          Offset(x, 664),
+          lane,
+        );
+      }
+    });
+  }
+
+  @override
+  void update(double dt) {
+    if (!_scene.isRecorded || _recordedFor != gameRef.bleed) _record();
+  }
+
+  @override
+  void render(Canvas canvas) => _scene.render(canvas);
+
+  @override
+  void onRemove() {
+    _scene.dispose();
+    super.onRemove();
+  }
+}
+
+class _Basket extends PositionComponent {
+  _Basket() : super(size: Vector2(70, 40), anchor: Anchor.bottomCenter);
+
+  /// Where the basket rests: the bottom of the falling area.
+  static const double restY = CatcherWorld.playTop + CatcherModel.floor + 20;
+
+  double _targetX = CatcherWorld.laneX(CatcherModel.lanes ~/ 2);
+
+  final Paint _body = Paint()..color = GamePalette.player;
+  final Paint _rim = Paint()..color = GamePalette.playerShade;
+  static final RRect _shape = RRect.fromRectAndCorners(
+    const Rect.fromLTWH(0, 8, 70, 32),
+    bottomLeft: const Radius.circular(16),
+    bottomRight: const Radius.circular(16),
+  );
+  static final RRect _lip = RRect.fromRectAndRadius(
+    const Rect.fromLTWH(-4, 0, 78, 12),
+    const Radius.circular(6),
+  );
+
+  void snapTo(int lane) {
+    _targetX = CatcherWorld.laneX(lane);
+    position.setValues(_targetX, restY);
+  }
+
+  void moveTo(int lane) => _targetX = CatcherWorld.laneX(lane);
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    // Ease towards the lane: quick enough to feel direct, smooth enough to
+    // read as movement.
+    final dx = _targetX - position.x;
+    position.x += dx * min(1, dt * 18);
+    position.y = restY;
+  }
+
+  @override
+  void render(Canvas canvas) {
+    canvas.drawRRect(_shape, _body);
+    canvas.drawRRect(_lip, _rim);
+  }
+}
+
+class _DropView extends PositionComponent {
+  _DropView(this.drop)
+    : super(
+        size: Vector2.all(36),
+        anchor: Anchor.center,
+        position: Vector2(
+          CatcherWorld.laneX(drop.lane),
+          CatcherWorld.playTop + drop.y,
+        ),
+      );
+
+  final Drop drop;
+  bool _fading = false;
+  double _fade = 1;
+
+  final Paint _fill = Paint();
+  final Paint _edge = Paint()
+    ..color = GamePalette.ink
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 3;
+
+  /// A spiky star, so "leave it" reads by shape, not only by colour.
+  static final Path _spikes = () {
+    final p = Path();
+    for (var i = 0; i < 16; i++) {
+      final a = i * pi / 8;
+      final r = i.isEven ? 18.0 : 9.0;
+      final x = 18 + cos(a) * r;
+      final y = 18 + sin(a) * r;
+      i == 0 ? p.moveTo(x, y) : p.lineTo(x, y);
+    }
+    return p..close();
+  }();
+
+  void missAndFade() {
+    _fading = true;
+  }
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    if (_fading) {
+      _fade -= dt * 3;
+      if (_fade <= 0) removeFromParent();
+      return;
+    }
+    position.y = CatcherWorld.playTop + drop.y;
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final alpha = _fade.clamp(0.0, 1.0);
+    if (drop.kind == DropKind.spiky) {
+      _fill.color = GamePalette.danger.withValues(alpha: alpha);
+      canvas.drawPath(_spikes, _fill);
+      canvas.drawPath(_spikes, _edge);
+    } else {
+      _fill.color = GamePalette.good.withValues(alpha: alpha);
+      canvas.drawCircle(const Offset(18, 18), 16, _fill);
+      canvas.drawCircle(const Offset(18, 18), 16, _edge);
+    }
+  }
+}
+
+/// A ring where the finger landed: every touch answers at once.
+class _Ripple extends PositionComponent {
+  _Ripple() : super(priority: 150);
+
+  final Paint _ring = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 3;
+  final Paint _edge = Paint()
+    ..color = GamePalette.ink
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 5;
+  double _age = 1;
+  bool _calm = false;
+
+  static const double life = 0.35;
+
+  void at(Vector2 point, {required bool calm}) {
+    position.setFrom(point);
+    _age = 0;
+    _calm = calm;
+  }
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    if (_age < life) _age += dt;
+  }
+
+  @override
+  void render(Canvas canvas) {
+    if (_age >= life) return;
+    final t = _age / life;
+    // Reduced motion: a still ring that fades, not one that grows.
+    final r = _calm ? 22.0 : 12 + 24 * t;
+    _ring.color = GamePalette.text.withValues(alpha: 1 - t);
+    // A dark edge under the white ring keeps it visible on a light patch.
+    canvas.drawCircle(Offset.zero, r, _edge);
+    canvas.drawCircle(Offset.zero, r, _ring);
+  }
+}
+
+/// The lives left, as hearts along the ground.
+class _Lives extends PositionComponent {
+  _Lives() : super(position: Vector2(24, 694));
+
+  int lives = CatcherModel.startLives;
+
+  final Paint _full = Paint()..color = GamePalette.danger;
+  final Paint _empty = Paint()
+    ..color = GamePalette.text.withValues(alpha: 0.25);
+
+  @override
+  void render(Canvas canvas) {
+    for (var i = 0; i < CatcherModel.startLives; i++) {
+      canvas.drawCircle(
+        Offset(i * 30.0, 0),
+        10,
+        i < lives ? _full : _empty,
+      );
+    }
+  }
+}

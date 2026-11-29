@@ -1,0 +1,52 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:{{name}}/game/games/popper/popper_model.dart';
+import 'package:{{name}}/game/kit/difficulty.dart';
+
+void main() {
+  PopperModel model() =>
+      PopperModel(seed: 2, difficulty: const Difficulty(0.5));
+
+  test('bubbles appear, a few at a time', () {
+    final m = model();
+    for (var i = 0; i < 600; i++) {
+      m.step(1 / 60);
+      expect(m.bubbles.length, lessThanOrEqualTo(PopperModel.maxOnScreen));
+    }
+    expect(m.popped + m.faded + m.bubbles.length, greaterThan(5));
+  });
+
+  test('a tap near a bubble pops it — small fingers reach', () {
+    final m = model();
+    while (m.bubbles.isEmpty) {
+      m.step(1 / 60);
+    }
+    final bubble = m.bubbles.first;
+    final events = m.tap(bubble.x + PopperModel.radius + 10, bubble.y);
+    expect(events.whereType<BubblePopped>(), hasLength(1));
+    expect(m.score, 1);
+  });
+
+  test('a tap on nothing does nothing', () {
+    final m = model();
+    expect(m.tap(-500, -500), isEmpty);
+    expect(m.score, 0);
+  });
+
+  test('a bubble left to fade costs nothing but the heat', () {
+    final m = model();
+    for (var i = 0; i < 60 * 10; i++) {
+      m.step(1 / 60);
+    }
+    expect(m.faded, greaterThan(0));
+    expect(m.score, 0);
+  });
+
+  test('a saved round restores exactly', () {
+    final m = model();
+    for (var i = 0; i < 200; i++) {
+      m.step(1 / 60);
+    }
+    final copy = model()..restore(m.toJson());
+    expect(copy.toJson(), m.toJson());
+  });
+}

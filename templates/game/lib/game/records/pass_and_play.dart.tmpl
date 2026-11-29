@@ -1,0 +1,148 @@
+import 'package:flutter/foundation.dart' show immutable;
+
+import 'players.dart';
+
+/// Where a Pass & Play round is.
+enum TurnStage {
+  /// "Pass the device": the next player's avatar, big, and a play button.
+  /// The device is changing hands, so nothing is running.
+  handoff,
+
+  /// The game is running.
+  playing,
+
+  /// The turn just ended: this player's score.
+  turnResult,
+
+  /// Everyone has played: the standings, best first.
+  roundResult,
+}
+
+/// One Pass & Play round: every player takes one turn at the same challenge.
+///
+/// "The same challenge" is [seed]: every turn builds its game from it, so
+/// every player gets the same layout. Difficulty still follows each player,
+/// so a young player gets the gentler timing on the very same layout.
+///
+/// Immutable; each transition returns the next session, and a transition
+/// from the wrong stage throws rather than quietly skipping a player.
+@immutable
+class PassAndPlaySession {
+  const PassAndPlaySession._({
+    required this.gameId,
+    required this.players,
+    required this.seed,
+    required this.turn,
+    required this.stage,
+    required this.scores,
+    required this.higherIsBetter,
+  });
+
+  factory PassAndPlaySession.start({
+    required String gameId,
+    required List<Player> players,
+    required int seed,
+    bool higherIsBetter = true,
+  }) {
+    if (players.isEmpty) {
+      throw ArgumentError.value(players, 'players', 'needs at least one');
+    }
+    return PassAndPlaySession._(
+      gameId: gameId,
+      players: List.unmodifiable(players),
+      seed: seed,
+      turn: 0,
+      stage: TurnStage.handoff,
+      scores: const {},
+      higherIsBetter: higherIsBetter,
+    );
+  }
+
+  final String gameId;
+  final List<Player> players;
+  final int seed;
+
+  /// Index into [players] of whoever is up.
+  final int turn;
+  final TurnStage stage;
+
+  /// Scores so far this round, by player id.
+  final Map<String, int> scores;
+  final bool higherIsBetter;
+
+  Player get current => players[turn];
+  bool get isLastTurn => turn == players.length - 1;
+
+  /// Handoff → playing.
+  PassAndPlaySession begin() {
+    _expect(TurnStage.handoff);
+    return _copy(stage: TurnStage.playing);
+  }
+
+  /// Playing → turn result, recording [score] for the current player.
+  PassAndPlaySession finishTurn(int score) {
+    _expect(TurnStage.playing);
+    return _copy(
+      stage: TurnStage.turnResult,
+      scores: Map.unmodifiable({...scores, current.id: score}),
+    );
+  }
+
+  /// Turn result → the next player's handoff, or the standings after the
+  /// last player.
+  PassAndPlaySession next() {
+    _expect(TurnStage.turnResult);
+    if (isLastTurn) return _copy(stage: TurnStage.roundResult);
+    return _copy(turn: turn + 1, stage: TurnStage.handoff);
+  }
+
+  /// The same players again, on a fresh challenge.
+  PassAndPlaySession rematch(int seed) => PassAndPlaySession.start(
+    gameId: gameId,
+    players: players,
+    seed: seed,
+    higherIsBetter: higherIsBetter,
+  );
+
+  /// Players with their scores, best first. Ties keep turn order.
+  List<(Player, int)> get standings {
+    final played = [
+      for (var i = 0; i < players.length; i++)
+        if (scores[players[i].id] case final score?) (i, players[i], score),
+    ];
+    played.sort((a, b) {
+      final byScore = higherIsBetter ? b.$3.compareTo(a.$3) : a.$3.compareTo(b.$3);
+      // List.sort is not stable: break ties on turn order explicitly.
+      return byScore != 0 ? byScore : a.$1.compareTo(b.$1);
+    });
+    return [for (final (_, player, score) in played) (player, score)];
+  }
+
+  /// Everyone who shares the top score. Empty until someone scores.
+  List<Player> get winners {
+    final table = standings;
+    if (table.isEmpty || table.first.$2 <= 0) return const [];
+    final top = table.first.$2;
+    return [for (final (p, s) in table) if (s == top) p];
+  }
+
+  void _expect(TurnStage expected) {
+    if (stage != expected) {
+      throw StateError('expected $expected, was $stage');
+    }
+  }
+
+  PassAndPlaySession _copy({
+    int? turn,
+    TurnStage? stage,
+    Map<String, int>? scores,
+  }) => PassAndPlaySession._(
+    gameId: gameId,
+    players: players,
+    seed: seed,
+    turn: turn ?? this.turn,
+    stage: stage ?? this.stage,
+    scores: scores ?? this.scores,
+    higherIsBetter: higherIsBetter,
+  );
+}

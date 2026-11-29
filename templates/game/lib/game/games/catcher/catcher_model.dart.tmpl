@@ -1,0 +1,264 @@
+import 'dart:math';
+
+import '../../kit/difficulty.dart';
+
+/// What falls.
+enum DropKind {
+  /// Catch it: a point, and the game gets hotter.
+  good,
+
+  /// Leave it: catching one costs a life. Spiky, so it is never told apart
+  /// by colour alone.
+  spiky,
+}
+
+/// One falling thing. [id] is stable for its whole life, so the view can
+/// match a picture to it.
+class Drop {
+  Drop({
+    required this.id,
+    required this.lane,
+    required this.kind,
+    this.y = 0,
+  });
+
+  final int id;
+  final int lane;
+  final DropKind kind;
+
+  /// 0 at the top of the play area, [CatcherModel.floor] at the basket.
+  double y;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'lane': lane,
+    'kind': kind.name,
+    'y': y,
+  };
+
+  static Drop fromJson(Map<String, Object?> json) => Drop(
+    id: (json['id']! as num).toInt(),
+    lane: (json['lane']! as num).toInt(),
+    kind: DropKind.values.byName(json['kind']! as String),
+    y: (json['y']! as num).toDouble(),
+  );
+}
+
+/// Something that happened in one step, for the view to show and sound.
+///
+/// Each event carries everything the view needs — the drop's id, lane and
+/// kind — so the view never looks the subject up in the model afterwards,
+/// when it may already be gone.
+sealed class CatcherEvent {
+  const CatcherEvent();
+}
+
+class DropSpawned extends CatcherEvent {
+  const DropSpawned(this.drop);
+  final Drop drop;
+}
+
+class DropCaught extends CatcherEvent {
+  const DropCaught({required this.id, required this.lane, required this.points});
+  final int id;
+  final int lane;
+  final int points;
+}
+
+class DropMissed extends CatcherEvent {
+  const DropMissed({required this.id, required this.lane});
+  final int id;
+  final int lane;
+}
+
+class SpikyCaught extends CatcherEvent {
+  const SpikyCaught({required this.id, required this.lane});
+  final int id;
+  final int lane;
+}
+
+class SpikyDodged extends CatcherEvent {
+  const SpikyDodged({required this.id});
+  final int id;
+}
+
+class HeatRose extends CatcherEvent {
+  const HeatRose(this.level);
+  final int level;
+}
+
+class BasketMoved extends CatcherEvent {
+  const BasketMoved(this.lane);
+  final int lane;
+}
+
+class OutOfLives extends CatcherEvent {
+  const OutOfLives();
+}
+
+/// The rules of Catcher, with no Flame in sight.
+///
+/// A basket sits in one of [lanes] lanes. Things fall; catch the good ones,
+/// leave the spiky ones. Three lives, the same for everyone; difficulty
+/// changes only how fast things fall and how often.
+///
+/// Gentle by design: a miss loses the heat, never points or a life, and the
+/// forgiving first round drops nothing spiky at all — nothing in it can cost
+/// a life.
+class CatcherModel {
+  CatcherModel({
+    required int seed,
+    required this.difficulty,
+    Random? random,
+  }) : _random = random ?? Random(seed);
+
+  static const int lanes = 5;
+  static const int startLives = 3;
+
+  /// How far a drop falls before it reaches the basket.
+  static const double floor = 560;
+
+  final Difficulty difficulty;
+  final Random _random;
+  final Heat heat = Heat();
+
+  int basketLane = lanes ~/ 2;
+  int score = 0;
+  int lives = startLives;
+  int caught = 0;
+  int missed = 0;
+  int _nextId = 0;
+  double _untilSpawn = 0.6;
+
+  final List<Drop> drops = [];
+
+  bool get isOut => lives <= 0;
+
+  // --- The difficulty knobs -------------------------------------------
+
+  /// World units a second, sped up by heat.
+  double get fallSpeed => difficulty.lerp(170, 360) * heat.speed(0.15);
+
+  /// Seconds between drops.
+  double get spawnInterval => difficulty.lerp(1.25, 0.55) / heat.speed(0.1);
+
+  /// How likely a drop is to be spiky. None in a forgiving round: the first
+  /// round teaches catching, not avoiding.
+  double get spikyChance =>
+      difficulty.forgiving ? 0 : difficulty.lerp(0.08, 0.3);
+
+  // --- Moves ----------------------------------------------------------
+
+  /// Move the basket one lane left (-1) or right (+1).
+  List<CatcherEvent> nudge(int direction) => moveTo(basketLane + direction);
+
+  List<CatcherEvent> moveTo(int lane) {
+    final target = lane.clamp(0, lanes - 1);
+    if (target == basketLane || isOut) return const [];
+    basketLane = target;
+    return [BasketMoved(target)];
+  }
+
+  // --- Time -----------------------------------------------------------
+
+  /// Reused every step, so a step allocates nothing on a quiet frame.
+  final List<CatcherEvent> _events = [];
+
+  /// Advance [dt] seconds of game time. Returns what happened, in order.
+  ///
+  /// The list is reused by the next step: read it before stepping again.
+  List<CatcherEvent> step(double dt) {
+    final events = _events..clear();
+    if (isOut) return events;
+
+    _untilSpawn -= dt;
+    if (_untilSpawn <= 0) {
+      _untilSpawn += spawnInterval;
+      events.add(DropSpawned(_spawn()));
+    }
+
+    final speed = fallSpeed;
+    // Backwards, so removing a landed drop never skips the next one.
+    for (var i = drops.length - 1; i >= 0; i--) {
+      final drop = drops[i];
+      drop.y += speed * dt;
+      if (drop.y < floor) continue;
+      drops.removeAt(i);
+      final inBasket = drop.lane == basketLane;
+      switch ((drop.kind, inBasket)) {
+        case (DropKind.good, true):
+          final points = 1 + heat.bonus;
+          score += points;
+          caught += 1;
+          events.add(DropCaught(id: drop.id, lane: drop.lane, points: points));
+          if (heat.good()) events.add(HeatRose(heat.level));
+        case (DropKind.good, false):
+          missed += 1;
+          heat.slip();
+          events.add(DropMissed(id: drop.id, lane: drop.lane));
+        case (DropKind.spiky, true):
+          heat.slip();
+          events.add(SpikyCaught(id: drop.id, lane: drop.lane));
+          lives -= 1;
+          if (isOut) events.add(const OutOfLives());
+        case (DropKind.spiky, false):
+          events.add(SpikyDodged(id: drop.id));
+      }
+      if (isOut) break;
+    }
+    return events;
+  }
+
+  Drop _spawn() {
+    final kind = _random.nextDouble() < spikyChance
+        ? DropKind.spiky
+        : DropKind.good;
+    final drop = Drop(id: _nextId++, lane: _random.nextInt(lanes), kind: kind);
+    drops.add(drop);
+    return drop;
+  }
+
+  /// The good drop the player should go for next: the lowest one.
+  Drop? get nextGood {
+    Drop? best;
+    for (final drop in drops) {
+      if (drop.kind != DropKind.good) continue;
+      if (best == null || drop.y > best.y) best = drop;
+    }
+    return best;
+  }
+
+  // --- Continue -------------------------------------------------------
+
+  Map<String, Object?> toJson() => {
+    'basketLane': basketLane,
+    'score': score,
+    'lives': lives,
+    'caught': caught,
+    'missed': missed,
+    'nextId': _nextId,
+    'untilSpawn': _untilSpawn,
+    'heat': heat.toJson(),
+    'drops': [for (final drop in drops) drop.toJson()],
+  };
+
+  /// Restore a saved round. The random stream restarts from the seed, so a
+  /// continued round is not the same draw-for-draw as one never paused;
+  /// what the player sees on screen is exactly what they left.
+  void restore(Map<String, Object?> json) {
+    basketLane = (json['basketLane'] as num? ?? basketLane).toInt();
+    score = (json['score'] as num? ?? 0).toInt();
+    lives = (json['lives'] as num? ?? startLives).toInt();
+    caught = (json['caught'] as num? ?? 0).toInt();
+    missed = (json['missed'] as num? ?? 0).toInt();
+    _nextId = (json['nextId'] as num? ?? 0).toInt();
+    _untilSpawn = (json['untilSpawn'] as num? ?? _untilSpawn).toDouble();
+    heat.restore((json['heat'] as Map?)?.cast<String, Object?>() ?? const {});
+    drops
+      ..clear()
+      ..addAll([
+        for (final drop in (json['drops'] as List?) ?? const [])
+          Drop.fromJson((drop as Map).cast<String, Object?>()),
+      ]);
+  }
+}

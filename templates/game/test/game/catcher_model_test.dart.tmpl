@@ -1,0 +1,113 @@
+import 'dart:math';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:{{name}}/game/games/catcher/catcher_model.dart';
+import 'package:{{name}}/game/kit/difficulty.dart';
+
+import 'catcher_bot.dart';
+
+/// The rules of the sample game, tested without Flame: this is where most
+/// of a game's tests belong, because a pure model runs a thousand rounds in
+/// a second.
+void main() {
+  CatcherModel model({Difficulty difficulty = const Difficulty(0.5), int seed = 1}) =>
+      CatcherModel(seed: seed, difficulty: difficulty);
+
+  test('the same seed gives the same round', () {
+    List<String> run() {
+      final m = model();
+      final log = <String>[];
+      for (var i = 0; i < 600; i++) {
+        for (final event in m.step(1 / 60)) {
+          if (event is DropSpawned) {
+            log.add('${event.drop.lane}:${event.drop.kind.name}');
+          }
+        }
+      }
+      return log;
+    }
+
+    expect(run(), run());
+  });
+
+  test('a forgiving round drops nothing that can cost a life', () {
+    final m = model(difficulty: Difficulty.gentlest);
+    for (var i = 0; i < 60 * 60; i++) {
+      m.step(1 / 60);
+    }
+    expect(m.lives, CatcherModel.startLives);
+    expect(m.drops.where((d) => d.kind == DropKind.spiky), isEmpty);
+  });
+
+  test('a miss cools the heat and takes no points', () {
+    final m = model();
+    m.drops.add(Drop(id: 99, lane: 0, kind: DropKind.good, y: CatcherModel.floor - 1));
+    m.moveTo(4);
+    m.score = 5;
+    final events = m.step(0.1);
+    expect(events.whereType<DropMissed>(), hasLength(1));
+    expect(m.score, 5);
+    expect(m.lives, CatcherModel.startLives);
+  });
+
+  test('a catch scores, with the heat bonus', () {
+    final m = model();
+    m.moveTo(2);
+    for (var i = 0; i < 3; i++) {
+      m.drops.add(Drop(id: i, lane: 2, kind: DropKind.good, y: CatcherModel.floor - 1));
+      m.step(0.01);
+    }
+    expect(m.caught, 3);
+    expect(m.heat.level, 1);
+    m.drops.add(Drop(id: 9, lane: 2, kind: DropKind.good, y: CatcherModel.floor - 1));
+    m.step(0.01);
+    expect(m.score, 3 + 2);
+  });
+
+  test('the basket stays in its lanes', () {
+    final m = model();
+    m.moveTo(-3);
+    expect(m.basketLane, 0);
+    m.nudge(-1);
+    expect(m.basketLane, 0);
+    m.moveTo(99);
+    expect(m.basketLane, CatcherModel.lanes - 1);
+  });
+
+  test('a saved round restores exactly what was on screen', () {
+    final m = model();
+    for (var i = 0; i < 300; i++) {
+      m.step(1 / 60);
+    }
+    final copy = model()..restore(m.toJson());
+    expect(copy.toJson(), m.toJson());
+  });
+
+  group('played by bots', () {
+    test('doing nothing neither wins nor stalls the game', () {
+      for (var seed = 0; seed < 20; seed++) {
+        final m = model(seed: seed);
+        final result = playRound(m, CatcherBot.idle(Random(seed)));
+        expect(result.ended || result.seconds >= 60, isTrue);
+        expect(result.caughtShare, lessThan(0.4));
+      }
+    });
+
+    test('a careful player catches most of what falls', () {
+      for (var seed = 0; seed < 20; seed++) {
+        final m = model(seed: seed);
+        final result = playRound(m, CatcherBot.careful(Random(seed)));
+        expect(result.caughtShare, greaterThan(0.7), reason: 'seed $seed');
+      }
+    });
+
+    test('the first round is winnable by a slow young player', () {
+      for (var seed = 0; seed < 20; seed++) {
+        final m = model(difficulty: Difficulty.gentlest, seed: seed);
+        final result = playRound(m, CatcherBot.young(Random(seed)));
+        expect(m.lives, CatcherModel.startLives, reason: 'seed $seed');
+        expect(result.caught, greaterThan(5), reason: 'seed $seed');
+      }
+    });
+  });
+}

@@ -3,6 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:{{name}}/core/app.dart';
 import 'package:{{name}}/core/settings/settings_controller.dart';
+{{#game}}
+import 'package:{{name}}/game/kit/music.dart';
+import 'package:{{name}}/game/kit/sfx.dart';
+import 'package:{{name}}/game/state/game_providers.dart';
+{{/game}}
 {{#appwrite}}
 import 'package:appwrite/models.dart' as models;
 import 'package:{{name}}/features/auth/auth_controller.dart';
@@ -24,6 +29,10 @@ void main() {
       ProviderScope(
         overrides: [
           sharedPreferencesProvider.overrideWithValue(preferences),
+{{#game}}
+          sfxPlayerProvider.overrideWithValue(const SilentSfxPlayer()),
+          musicPlayerProvider.overrideWithValue(const SilentMusicPlayer()),
+{{/game}}
 {{#appwrite}}
           authControllerProvider.overrideWith(_SignedOutAuthController.new),
 {{/appwrite}}

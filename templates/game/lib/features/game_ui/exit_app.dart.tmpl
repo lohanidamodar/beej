@@ -1,0 +1,32 @@
+import 'dart:ui' show AppExitType;
+
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+import 'package:flutter/services.dart' show ServicesBinding, SystemNavigator;
+
+/// Whether this platform lets an app close itself.
+///
+/// Android and desktop do. **iOS does not**: Apple rejects apps that quit
+/// themselves (the Home gesture is how a player leaves), so the Exit button
+/// is never shown there. On the web there is nothing to exit to.
+bool get canExitApp {
+  if (kIsWeb) return false;
+  return switch (defaultTargetPlatform) {
+    TargetPlatform.android ||
+    TargetPlatform.windows ||
+    TargetPlatform.macOS ||
+    TargetPlatform.linux => true,
+    TargetPlatform.iOS || TargetPlatform.fuchsia => false,
+  };
+}
+
+/// Close the app, the platform's own way.
+Future<void> exitApp() async {
+  if (!canExitApp) return;
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    await SystemNavigator.pop();
+    return;
+  }
+  // Cancelable: the window gets to say no, as it would to its close button.
+  await ServicesBinding.instance.exitApplication(AppExitType.cancelable);
+}

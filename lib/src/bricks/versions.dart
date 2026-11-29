@@ -72,6 +72,21 @@ abstract final class Versions {
   static const nepaliUtils = '^3.0.8';
   static const nepaliDatePicker = '^8.0.0';
 
+  // --- Games (kind: game) -------------------------------------------------
+
+  /// Pinned exactly, not a caret range: these are prereleases, and pub
+  /// treats every `-dev.N` as a possible break. Flame 2 is the line the
+  /// vendored `flame-best-practices` skill describes, and the one that moved
+  /// to material_ui: 1.38.2 imports package:flutter/material.dart in 13
+  /// files, 2.0.0-dev.1 in one (against 12 on material_ui). The three move
+  /// together: flame_audio and flame_test are released against one flame.
+  static const flame = '2.0.0-dev.1';
+  static const flameAudio = '2.13.0-dev.1';
+  static const flameTest = '3.0.0-dev.1';
+
+  /// SVG art is rasterised once at load by the art loader.
+  static const flutterSvg = '^2.5.1';
+
   // --- Dev ---------------------------------------------------------------
 
   static const flutterLints = '^6.0.0';

@@ -39,6 +39,20 @@ free. For anything beyond a default app, confirm the plan before generating.
 `--yes` is what makes beej usable without a TTY. Without it, beej prompts and
 an agent will hang.
 
+### A game
+
+```sh
+beej create my_game --kind game --yes                          # one Flame game
+beej create my_arcade --kind game --collection --pass-and-play --yes
+```
+
+`--kind game` swaps the tab shell for the game's own main menu, pause overlay
+and results, and adds a local leaderboard, Continue, play settings, the game
+kit and a sample game to replace. `nav`, `tabs` and `features.onboarding` are
+ignored for a game (with a warning). Read the generated
+`docs/GAME_UI_GUIDELINES.md` — the `game-app-guidelines` skill — before
+designing a mechanic or a screen.
+
 ## Choosing a spec file over flags
 
 For anything non-trivial, write `app.yaml` and use `--spec`. It is reviewable,

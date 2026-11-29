@@ -99,10 +99,66 @@ beej create tipot --yes --dry-run       # show the plan, write nothing
   backend is on, and project-scoped skills under `.claude/skills/`. Turn it all
   off with `--no-agent-config`, or narrow it with `--skills=material-ui`.
 
+## Games
+
+```sh
+beej create pebble --kind game --yes                       # one game
+beej create arcade --kind game --collection --pass-and-play  # several, taking turns
+```
+
+`--kind game` replaces the shell and keeps everything beneath it — theme, both
+locales, About, error capture, the accessibility suite, release tooling and the
+store skills are the same as in an app. What changes:
+
+- **Home is the game's main menu**, not a tab bar: Continue, Play, today's
+  challenge, Scores, Settings, sound and music toggles, and Exit on Android and
+  desktop. (Never on iOS: Apple rejects apps that quit themselves.) With
+  `--collection`, home is a picker of game cards and each game has that menu.
+- **A pause overlay** that traps focus and pauses the engine on Back, Escape,
+  a gamepad's Start, and the app or window losing focus; **a results screen**
+  that celebrates a new best, a leaderboard place and anything earned.
+- **Records on the device:** a local leaderboard of the best ten rounds per
+  game, bests, and **Continue** — a round is saved whenever it pauses, so a
+  phone put down mid-round never loses it.
+- **Settings for play:** sound, music, vibration, reduced motion (which also
+  follows the device's setting) and tap instead of hold.
+- **The game kit** in `lib/game/kit/`: a base game with one game clock,
+  sub-stepped updates, hit-stop, and input that stops at the buzzer; game-time
+  timers in place of `Future.delayed`; one feedback facade for sound, haptics,
+  shake and particles, behind the switches; a forgiving first round, young and
+  older difficulty bands and in-round adaptive heat; separate seeded streams
+  for rules, looks and effects; a hint hand that teaches without words;
+  keyboard and gamepad as named actions; a safe-area HUD; paint and text
+  caching; an SVG art loader; synthesised sounds and music.
+- **Catcher**, a sample game wired end to end, with model tests, bot playtests
+  and a flame_test example — there to be replaced. `lib/sandbox.dart` starts
+  straight into a round at any seed and level.
+- **`docs/GAME_UI_GUIDELINES.md`** and the `game-app-guidelines` skill, plus
+  thirteen game skills with their licences.
+- **A desktop window baseline:** opens at 1024 × 720, never below 480 × 600.
+
+Every helper in the kit is the fix for something that went wrong in a shipped
+family arcade without it, and `test/game/hygiene_test.dart` fails the build if
+game code reaches for a wall-clock timer, a direct haptic, an allocation in
+`render` or `update`, or a sound that is not on disk.
+
+Flame is **2.0.0-dev.1**, pinned exactly with `flame_audio` 2.13.0-dev.1 and
+`flame_test` 3.0.0-dev.1. It is a prerelease: it is the line the vendored
+`flame-best-practices` skill describes, and the one that moved onto
+`material_ui`. The three packages move together.
+
+A shared online leaderboard (Appwrite, with server-side score checks) is
+planned, not built.
+
 ## What you choose
 
 | Option | Values | Default |
 |---|---|---|
+| `kind` | `app`, `game` | `app` |
+| `game.collection` | bool — several games behind a picker | false |
+| `game.passAndPlay` | bool — players taking turns on one device | false |
+| `game.dailyChallenge` | bool — a seeded run of the day | true |
+| `game.achievements` | bool | true |
 | `org` | reverse-DNS prefix | `com.example` |
 | `locales` | `en` plus any of `ne` | `en` |
 | `platforms` | android, ios, web, windows, macos, linux | all |
@@ -121,7 +177,7 @@ beej create tipot --yes --dry-run       # show the plan, write nothing
 | `tooling.githubWorkflow` | bool | true |
 | `tooling.screenshots` | bool | true |
 | `agents.mcp` | bool | true |
-| `agents.skills` | `all` / `none` / list | `all` |
+| `agents.skills` | `all` (every skill for the kind) / `none` / list | `all` |
 
 `beej bricks` lists what each contributes.
 
@@ -233,7 +289,7 @@ the two above instead.
 
 ```sh
 dart test                            # beej's own tests — seconds
-dart run tool/verify_matrix.dart     # generate 11 configs, analyze + test each
+dart run tool/verify_matrix.dart     # generate 13 configs, analyze + test each
 dart run tool/verify_matrix.dart minimal --keep
 dart run tool/embed_templates.dart   # after editing anything under templates/
 ```

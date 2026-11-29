@@ -5,8 +5,32 @@
 /// keeps screens from importing the router package directly.
 abstract final class Routes {
 {{#tabs}}
+{{^game}}
   static const String {{id}} = '/{{id}}';
+{{/game}}
 {{/tabs}}
+{{#game}}
+  /// The home screen: {{#collection}}the game picker{{/collection}}{{^collection}}the game's main menu{{/collection}}.
+  static const String home = '/home';
+{{#collection}}
+
+  /// One game's own menu, from the picker.
+  static const String gameMenuPattern = '/game/:id';
+  static String gameMenu(String id) => '/game/$id';
+{{/collection}}
+
+  /// A round of [id]. [start] is one of [PlayStart]'s names.
+  static const String playPattern = '/play/:id';
+  static String play(String id, {String start = 'fresh'}) =>
+      '/play/$id?start=$start';
+
+  static const String scoresPattern = '/scores/:id';
+  static String scores(String id) => '/scores/$id';
+{{#passAndPlay}}
+
+  static const String players = '/players';
+{{/passAndPlay}}
+{{/game}}
   static const String settings = '/settings';
   static const String about = '/settings/about';
   static const String diagnostics = '/settings/diagnostics';
@@ -17,5 +41,31 @@ abstract final class Routes {
 {{/appwrite}}
 
   /// Where the app opens.
+{{#game}}
+  static const String initial = home;
+{{/game}}
+{{^game}}
   static const String initial = {{#tabs}}{{#isFirst}}{{id}}{{/isFirst}}{{/tabs}};
+{{/game}}
 }
+{{#game}}
+
+/// How a round starts.
+enum PlayStart {
+  /// A new round.
+  fresh,
+
+  /// Pick up the saved round.
+  resume,
+{{#dailyChallenge}}
+
+  /// Today's challenge.
+  daily,
+{{/dailyChallenge}}
+{{#passAndPlay}}
+
+  /// Players taking turns on one device.
+  party,
+{{/passAndPlay}}
+}
+{{/game}}

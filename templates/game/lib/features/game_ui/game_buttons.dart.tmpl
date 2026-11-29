@@ -1,0 +1,103 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/theme/tokens.dart';
+
+/// The big buttons of the menus, the pause overlay and the results.
+///
+/// Large on purpose: at least 64 dp tall, because a game is played by small
+/// hands and in a hurry, and a menu button missed by a few pixels starts
+/// the wrong thing. The focus highlight is the button's own, which Flutter
+/// draws only in keyboard mode — so autofocus never paints a ring on a
+/// phone, while a keyboard or gamepad player always sees where they are.
+class GameButton extends StatelessWidget {
+  const GameButton({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.primary = false,
+    this.autofocus = false,
+    super.key,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+
+  /// The one thing this screen is for. One per screen.
+  final bool primary;
+  final bool autofocus;
+
+  static const double height = 64;
+
+  @override
+  Widget build(BuildContext context) {
+    final textStyle = Theme.of(context).textTheme.titleLarge;
+    final style = ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll(Size(240, height)),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: Spacing.xl, vertical: Spacing.md),
+      ),
+      textStyle: WidgetStatePropertyAll(textStyle),
+      iconSize: const WidgetStatePropertyAll(28),
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg)),
+      ),
+    );
+    final child = Text(label, textAlign: TextAlign.center);
+    return primary
+        ? FilledButton.icon(
+            onPressed: onPressed,
+            autofocus: autofocus,
+            style: style,
+            icon: Icon(icon),
+            label: child,
+          )
+        : FilledButton.tonalIcon(
+            onPressed: onPressed,
+            autofocus: autofocus,
+            style: style,
+            icon: Icon(icon),
+            label: child,
+          );
+  }
+}
+
+/// A round icon button: Settings, Exit, a quick toggle.
+///
+/// 56 dp, above the 48 dp floor, with a tooltip that doubles as its
+/// screen-reader label. With [selected] it is a toggle, and announces
+/// itself as one.
+class RoundButton extends StatelessWidget {
+  const RoundButton({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.selected,
+    this.selectedIcon,
+    super.key,
+  });
+
+  final IconData icon;
+  final IconData? selectedIcon;
+  final String label;
+  final VoidCallback? onPressed;
+
+  /// Null for a plain button; true or false for a toggle.
+  final bool? selected;
+
+  static const double size = 56;
+
+  @override
+  Widget build(BuildContext context) {
+    final toggle = selected;
+    return IconButton.filledTonal(
+      onPressed: onPressed,
+      tooltip: label,
+      isSelected: toggle,
+      iconSize: 28,
+      constraints: const BoxConstraints.tightFor(width: size, height: size),
+      icon: Icon(icon),
+      selectedIcon: selectedIcon == null ? null : Icon(selectedIcon),
+    );
+  }
+}

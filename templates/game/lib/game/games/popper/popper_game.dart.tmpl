@@ -1,0 +1,201 @@
+import 'dart:ui';
+
+import 'package:flame/components.dart';
+import 'package:flame/events.dart';
+
+import '../../kit/base_game.dart';
+import '../../kit/feedback.dart';
+import '../../kit/hint_hand.dart';
+import '../../kit/juice.dart';
+import '../../kit/paint_cache.dart';
+import '../../kit/palette.dart';
+import '../../kit/round_config.dart';
+import '../../kit/sfx.dart';
+import 'popper_model.dart';
+
+/// Popper, the collection's second sample: pop the bubbles before they
+/// fade. Taps only, no lives — it exists so the picker, per-game records
+/// and switching games have two real games to work with.
+class PopperGame extends BaseGame<PopperWorld> {
+  PopperGame(RoundConfig config) : super(config: config, world: PopperWorld());
+
+  late final PopperModel model = PopperModel(
+    seed: config.seed,
+    difficulty: config.difficulty,
+    random: config.random.rules,
+  );
+
+  @override
+  double? get timeLimit => 45;
+
+  @override
+  Map<String, num> get facts => {
+    'popped': model.popped,
+    'faded': model.faded,
+    'bestHeat': model.heat.best,
+  };
+
+  @override
+  Map<String, Object?>? saveState() => model.toJson();
+
+  @override
+  Future<void> onLoad() async {
+    final resume = config.resume;
+    if (resume != null) {
+      model.restore(resume.state);
+      setScore(model.score);
+    }
+    await super.onLoad();
+  }
+
+  @override
+  void onRoundEnded() => feedback.fire(Sfx.finish, FeedbackTier.large);
+}
+
+class PopperWorld extends World with HasGameRef<PopperGame>, TapCallbacks {
+  PopperModel get model => gameRef.model;
+  GameFeedback get feedback => gameRef.feedback;
+
+  final Map<int, _BubbleView> _views = {};
+  final HintHand _hint = HintHand();
+  final _Backdrop _backdrop = _Backdrop();
+  double _idle = 0;
+
+  @override
+  Future<void> onLoad() async {
+    addAll([_backdrop, _hint]);
+    for (final bubble in model.bubbles) {
+      _addView(bubble);
+    }
+  }
+
+  void _addView(Bubble bubble) {
+    final view = _BubbleView(bubble);
+    _views[bubble.id] = view;
+    add(view);
+  }
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    if (gameRef.isOver) return;
+    _apply(model.step(dt));
+    _idle += dt;
+    final target = model.mostUrgent;
+    if (target == null || _idle < hintDelayFor(model.difficulty)) {
+      _hint.hide();
+    } else {
+      _hint.show(HintGesture.tap, _views[target.id]?.position ?? _centre);
+    }
+  }
+
+  static final Vector2 _centre = Vector2(200, 400);
+
+  void _apply(List<PopperEvent> events) {
+    for (final event in events) {
+      switch (event) {
+        case BubbleSpawned(:final bubble):
+          _addView(bubble);
+        case BubblePopped(:final id, :final x, :final y, :final points):
+          _views.remove(id)?.removeFromParent();
+          final at = Vector2(x, y);
+          add(
+            Burst(
+              position: at,
+              count: feedback.particles(FeedbackTier.small),
+              colors: GamePalette.celebration,
+              random: gameRef.config.random.effects,
+              glint: true,
+            ),
+          );
+          add(FloatingText(text: '+$points', position: at));
+          feedback.fire(Sfx.collect, FeedbackTier.small);
+        case BubbleFaded(:final id):
+          _views.remove(id)?.removeFromParent();
+          feedback.sound(Sfx.miss, volume: 0.6);
+        case PopperHeatRose():
+          feedback.fire(Sfx.heat, FeedbackTier.medium);
+      }
+    }
+    gameRef.setScore(model.score);
+  }
+
+  @override
+  void onTapDown(TapDownEvent event) {
+    if (!gameRef.acceptingInput) return;
+    _idle = 0;
+    _hint.hide();
+    final events = model.tap(event.localPosition.x, event.localPosition.y);
+    if (events.isEmpty) {
+      // A tap on nothing still answers, softly.
+      feedback.sound(Sfx.tap, volume: 0.5);
+      return;
+    }
+    _apply(events);
+  }
+}
+
+class _Backdrop extends Component with HasGameRef<PopperGame> {
+  final RecordedScene _scene = RecordedScene();
+  final Vector2 _recordedFor = Vector2.zero();
+
+  void _record() {
+    final b = gameRef.bleed;
+    _recordedFor.setFrom(b);
+    _scene.record((canvas) {
+      canvas.drawRect(
+        Rect.fromLTWH(-b.x, -b.y, 400 + 2 * b.x, 720 + 2 * b.y),
+        Paint()..color = GamePalette.sky,
+      );
+    });
+  }
+
+  @override
+  void update(double dt) {
+    if (!_scene.isRecorded || _recordedFor != gameRef.bleed) _record();
+  }
+
+  @override
+  void render(Canvas canvas) => _scene.render(canvas);
+
+  @override
+  void onRemove() {
+    _scene.dispose();
+    super.onRemove();
+  }
+}
+
+class _BubbleView extends PositionComponent {
+  _BubbleView(this.bubble)
+    : super(position: Vector2(bubble.x, bubble.y), anchor: Anchor.center);
+
+  final Bubble bubble;
+
+  final Paint _fill = Paint()..color = GamePalette.good;
+  final Paint _edge = Paint()
+    ..color = GamePalette.ink
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 3;
+  final Paint _timer = Paint()
+    ..color = GamePalette.text
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 4
+    ..strokeCap = StrokeCap.round;
+
+  static const Rect _ring = Rect.fromLTWH(
+    -PopperModel.radius - 6,
+    -PopperModel.radius - 6,
+    (PopperModel.radius + 6) * 2,
+    (PopperModel.radius + 6) * 2,
+  );
+
+  @override
+  void render(Canvas canvas) {
+    canvas.drawCircle(Offset.zero, PopperModel.radius, _fill);
+    canvas.drawCircle(Offset.zero, PopperModel.radius, _edge);
+    // How long is left, as a ring that empties: a warning you can see coming,
+    // in shape rather than colour.
+    final left = bubble.left / bubble.life;
+    canvas.drawArc(_ring, -1.5708, 6.2832 * left, false, _timer);
+  }
+}

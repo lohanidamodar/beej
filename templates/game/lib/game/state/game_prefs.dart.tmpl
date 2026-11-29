@@ -1,0 +1,127 @@
+import 'dart:async';
+import 'dart:developer' as developer;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/settings/settings_controller.dart';
+
+/// The player's switches for play.
+///
+/// Separate from the app's appearance settings because they change how the
+/// game behaves, not how it looks, and a round reads them all at once.
+@immutable
+class GamePrefs {
+  const GamePrefs({
+    this.sound = true,
+    this.music = true,
+    this.haptics = true,
+    this.reducedMotion = false,
+    this.tapInsteadOfHold = false,
+  });
+
+  final bool sound;
+  final bool music;
+
+  /// Vibration. Every haptic in the game goes through `GameFeedback`, which
+  /// checks this, so the switch always holds.
+  final bool haptics;
+
+  /// No screen shake, no squash, fewer particles. Gameplay is untouched:
+  /// reducing motion never changes a score or a seeded round.
+  final bool reducedMotion;
+
+  /// Every press-and-hold becomes a tap. Separate from [reducedMotion]: a
+  /// player who cannot hold steadily may still want every animation.
+  final bool tapInsteadOfHold;
+
+  GamePrefs copyWith({
+    bool? sound,
+    bool? music,
+    bool? haptics,
+    bool? reducedMotion,
+    bool? tapInsteadOfHold,
+  }) => GamePrefs(
+    sound: sound ?? this.sound,
+    music: music ?? this.music,
+    haptics: haptics ?? this.haptics,
+    reducedMotion: reducedMotion ?? this.reducedMotion,
+    tapInsteadOfHold: tapInsteadOfHold ?? this.tapInsteadOfHold,
+  );
+
+  /// These preferences with the device's own settings folded in.
+  ///
+  /// Someone who turned animations off for the whole device should not have
+  /// to find the switch again in here: the system "remove animations"
+  /// setting counts as much as the app's own.
+  GamePrefs effective(BuildContext context) =>
+      MediaQuery.disableAnimationsOf(context) && !reducedMotion
+      ? copyWith(reducedMotion: true)
+      : this;
+
+  @override
+  bool operator ==(Object other) =>
+      other is GamePrefs &&
+      other.sound == sound &&
+      other.music == music &&
+      other.haptics == haptics &&
+      other.reducedMotion == reducedMotion &&
+      other.tapInsteadOfHold == tapInsteadOfHold;
+
+  @override
+  int get hashCode =>
+      Object.hash(sound, music, haptics, reducedMotion, tapInsteadOfHold);
+}
+
+const _prefix = 'game.prefs.';
+
+final gamePrefsProvider = NotifierProvider<GamePrefsController, GamePrefs>(
+  GamePrefsController.new,
+);
+
+class GamePrefsController extends Notifier<GamePrefs> {
+  @override
+  GamePrefs build() {
+    final preferences = ref.read(sharedPreferencesProvider);
+    bool read(String key, bool fallback) =>
+        preferences.getBool('$_prefix$key') ?? fallback;
+    const defaults = GamePrefs();
+    return GamePrefs(
+      sound: read('sound', defaults.sound),
+      music: read('music', defaults.music),
+      haptics: read('haptics', defaults.haptics),
+      reducedMotion: read('reducedMotion', defaults.reducedMotion),
+      tapInsteadOfHold: read('tapInsteadOfHold', defaults.tapInsteadOfHold),
+    );
+  }
+
+  void setSound(bool value) =>
+      _set(state.copyWith(sound: value), 'sound', value);
+  void setMusic(bool value) =>
+      _set(state.copyWith(music: value), 'music', value);
+  void setHaptics(bool value) =>
+      _set(state.copyWith(haptics: value), 'haptics', value);
+  void setReducedMotion(bool value) =>
+      _set(state.copyWith(reducedMotion: value), 'reducedMotion', value);
+  void setTapInsteadOfHold(bool value) =>
+      _set(state.copyWith(tapInsteadOfHold: value), 'tapInsteadOfHold', value);
+
+  /// In memory first, then on disk: a tap never waits for storage.
+  void _set(GamePrefs next, String key, bool value) {
+    state = next;
+    unawaited(_persist(key, value));
+  }
+
+  Future<void> _persist(String key, bool value) async {
+    try {
+      await ref.read(sharedPreferencesProvider).setBool('$_prefix$key', value);
+    } catch (error, stackTrace) {
+      developer.log(
+        'could not persist game pref "$key"',
+        name: 'game',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+}

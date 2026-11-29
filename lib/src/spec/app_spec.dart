@@ -76,6 +76,36 @@ class Features {
   final bool onboarding;
 }
 
+/// Choices that only mean something when [AppSpec.kind] is [AppKind.game].
+///
+/// Present on every spec so a plain app carries the defaults rather than a
+/// null that every template would have to guard; validation rejects a
+/// `game:` section on an app instead.
+class GameOptions {
+  const GameOptions({
+    this.collection = false,
+    this.passAndPlay = false,
+    this.dailyChallenge = true,
+    this.achievements = true,
+  });
+
+  /// Several games behind a picker, rather than one game whose main menu is
+  /// the home screen. The shell is the same either way: a single game is a
+  /// registry of one, with the picker skipped.
+  final bool collection;
+
+  /// Players, a pass-the-device hand-off between turns, and a best score per
+  /// player. Every turn in a round shares one seed, so it is a fair contest.
+  final bool passAndPlay;
+
+  /// Today's challenge: a seed derived from the date, so every device plays
+  /// the same run that day. Works offline.
+  final bool dailyChallenge;
+
+  /// A few local achievements, evaluated from what each round did.
+  final bool achievements;
+}
+
 /// URLs and strings the About module renders.
 ///
 /// Every URL is optional. A fresh project has no privacy policy page and no
@@ -161,6 +191,8 @@ class KeystoreConfig {
 class AppSpec {
   const AppSpec({
     required this.name,
+    this.kind = AppKind.app,
+    this.game = const GameOptions(),
     required this.displayName,
     required this.description,
     required this.org,
@@ -198,6 +230,13 @@ class AppSpec {
   final NavStyle navStyle;
   final List<TabSpec> tabs;
   final DatabaseKind database;
+
+  /// What the project is: an [AppKind.app] with tab or drawer navigation, or
+  /// an [AppKind.game] that opens onto its own main menu.
+  final AppKind kind;
+
+  /// Game choices. Defaults, and ignored, unless [kind] is [AppKind.game].
+  final GameOptions game;
 
   /// BCP-47 language codes. Always contains `en`.
   final List<String> locales;
@@ -268,6 +307,15 @@ class AppSpec {
   bool get hasIos => platforms.contains(TargetPlatform.ios);
   bool get hasDesktop => platforms.any(TargetPlatform.desktop.contains);
   bool get usesAppwrite => backend == Backend.appwrite;
+  bool get isGame => kind == AppKind.game;
+
+  /// Onboarding is an app feature: a game teaches by showing, so the flag is
+  /// ignored there (validation says so).
+  bool get hasOnboarding => features.onboarding && !isGame;
+
+  /// Whether `appDataDirectory()` is generated: anything that keeps files of
+  /// its own needs it, and a game always has somewhere to grow into.
+  bool get hasAppData => usesSqflite || hasOnboarding || isGame;
   bool get usesGoRouter => router == RouterKind.goRouter;
   bool get usesSqflite => database == DatabaseKind.sqflite;
   bool get usesPicons => icons == IconSet.picons;
@@ -302,6 +350,8 @@ class AppSpec {
 
   AppSpec copyWith({
     String? name,
+    AppKind? kind,
+    GameOptions? game,
     String? displayName,
     String? description,
     String? org,
@@ -323,6 +373,8 @@ class AppSpec {
   }) {
     return AppSpec(
       name: name ?? this.name,
+      kind: kind ?? this.kind,
+      game: game ?? this.game,
       displayName: displayName ?? this.displayName,
       description: description ?? this.description,
       org: org ?? this.org,

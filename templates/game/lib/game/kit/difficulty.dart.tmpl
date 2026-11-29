@@ -1,0 +1,157 @@
+import 'dart:math' as math;
+
+/// Who a round is tuned for.
+///
+/// Two bands rather than one dial, because a five-year-old and an adult want
+/// different things from the same game: the young band keeps winning while
+/// getting a little more to do, the older band gets the tight version.
+enum PlayerBand { young, older }
+
+/// How hard one round is, as one dial from 0 (gentlest) to 1 (hardest).
+///
+/// A game maps [level] onto its own knobs with [lerp] — spawn rate, fall
+/// speed, how many things at once. **Only timing and juggling change.** The
+/// rules, the controls and the number of lives are the same for everyone;
+/// a game where one player gets three spares and another gets one is not
+/// a fair contest.
+class Difficulty {
+  const Difficulty(this.level, {this.forgiving = false, this.older = true});
+
+  /// 0..1.
+  final double level;
+
+  /// The first round a player ever takes at a game. Games use it for extra
+  /// help on top of a low [level]: the first mistake costs nothing, hints
+  /// show sooner. A player meets the game before the game tests them.
+  final bool forgiving;
+
+  /// The older band. The bands overlap in [level], so a game that wants
+  /// extra headroom for older players asks this rather than guessing.
+  final bool older;
+
+  static const gentlest = Difficulty(0, forgiving: true, older: false);
+
+  /// Interpolate one knob between its easiest and hardest value.
+  double lerp(double easiest, double hardest) =>
+      easiest + (hardest - easiest) * level;
+
+  /// The difficulty for a player's next round.
+  ///
+  /// - The young band runs 0 → [youngCeiling]; the older band runs
+  ///   [olderFloor] → 1.
+  /// - The first round ever is [forgiving] and sits at the bottom of the band.
+  /// - Each round played moves up [stepPerRound]; a round that beat the
+  ///   player's own par (`skill >= 1`) moves up one step more, so a bored
+  ///   expert reaches the tight version sooner.
+  static Difficulty forRound({
+    required PlayerBand band,
+    required int roundsPlayed,
+    double skill = 0,
+  }) {
+    final older = band == PlayerBand.older;
+    final floor = older ? olderFloor : 0.0;
+    final ceiling = older ? 1.0 : youngCeiling;
+    if (roundsPlayed <= 0) {
+      return Difficulty(floor, forgiving: true, older: older);
+    }
+    final steps = roundsPlayed + (skill >= 1 ? 1 : 0);
+    final level = (floor + steps * stepPerRound).clamp(floor, ceiling);
+    return Difficulty(level.toDouble(), older: older);
+  }
+
+  static const double olderFloor = 0.35;
+  static const double youngCeiling = 0.45;
+  static const double stepPerRound = 0.1;
+
+  Map<String, Object?> toJson() => {
+    'level': level,
+    'forgiving': forgiving,
+    'older': older,
+  };
+
+  static Difficulty fromJson(Map<String, Object?> json) => Difficulty(
+    (json['level'] as num? ?? 0).toDouble(),
+    forgiving: json['forgiving'] == true,
+    older: json['older'] != false,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is Difficulty &&
+      other.level == level &&
+      other.forgiving == forgiving &&
+      other.older == older;
+
+  @override
+  int get hashCode => Object.hash(level, forgiving, older);
+
+  @override
+  String toString() =>
+      'Difficulty($level${forgiving ? ', forgiving' : ''}'
+      '${older ? '' : ', young'})';
+}
+
+/// Adaptive challenge inside one round.
+///
+/// **Do well [step] times in a row and it gets hotter; slip once and it
+/// cools right down.** Each level of heat makes the game quicker and every
+/// point worth more, up to [max]. A slip takes nothing away — the score
+/// stays — but the speed and the bonus go, and the calmer pace is what helps
+/// a struggling player recover. So the challenge follows the player:
+/// someone doing well climbs, someone failing is never sped up.
+///
+/// A level every [step] good moves, not every move, makes it a change you
+/// notice. Announce each step with its own sound and flare.
+///
+/// Pure Dart: a model owns one and asks it for [speed] and [bonus].
+class Heat {
+  Heat({this.step = defaultStep, this.max = defaultMax});
+
+  static const int defaultStep = 3;
+  static const int defaultMax = 3;
+
+  final int step;
+  final int max;
+
+  int _run = 0;
+
+  /// Good moves in a row since the last slip.
+  int get run => _run;
+
+  /// 0 (cold) to [max].
+  int get level => math.min(_run ~/ step, max);
+
+  /// The hottest it got this round.
+  int best = 0;
+
+  /// Progress towards the next level, 0..1; 1 at [max].
+  double get progress => level >= max ? 1 : (_run % step) / step;
+
+  /// A good move. True when it raised the level.
+  bool good() {
+    final was = level;
+    _run += 1;
+    best = math.max(best, level);
+    return level > was;
+  }
+
+  /// A slip: back to cold. True when there was heat to lose.
+  bool slip() {
+    final was = level;
+    _run = 0;
+    return was > 0;
+  }
+
+  /// How much quicker the game runs: 1 when cold, +[perLevel] a level.
+  double speed(double perLevel) => 1 + level * perLevel;
+
+  /// Extra points a good move is worth at this level.
+  int get bonus => level;
+
+  Map<String, Object?> toJson() => {'run': _run, 'best': best};
+
+  void restore(Map<String, Object?> json) {
+    _run = (json['run'] as num? ?? 0).toInt();
+    best = (json['best'] as num? ?? 0).toInt();
+  }
+}

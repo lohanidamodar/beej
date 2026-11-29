@@ -1,0 +1,172 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:{{name}}/game/kit/difficulty.dart';
+import 'package:{{name}}/game/kit/round_config.dart';
+{{#achievements}}
+import 'package:{{name}}/game/records/achievements.dart';
+{{/achievements}}
+{{#dailyChallenge}}
+import 'package:{{name}}/game/records/daily.dart';
+{{/dailyChallenge}}
+import 'package:{{name}}/game/records/records.dart';
+import 'package:{{name}}/game/records/saved_round.dart';
+
+ScoreEntry _entry(int score, {int day = 1, String? player}) => ScoreEntry(
+  score: score,
+  at: DateTime(2026, 1, day),
+  mode: RoundMode.normal,
+  playerId: player,
+);
+
+GameRecords _play(List<int> scores, {bool higherIsBetter = true}) {
+  var records = const GameRecords();
+  for (final (i, score) in scores.indexed) {
+    records = recordRound(
+      records,
+      _entry(score, day: i + 1),
+      higherIsBetter: higherIsBetter,
+    ).records;
+  }
+  return records;
+}
+
+void main() {
+  group('the local leaderboard', () {
+    test('keeps the best rounds, best first', () {
+      final records = _play([3, 9, 5]);
+      expect([for (final e in records.top) e.score], [9, 5, 3]);
+      expect(records.best, 9);
+      expect(records.plays, 3);
+    });
+
+    test('a tie keeps the earlier round above the later one', () {
+      final records = _play([5, 5]);
+      expect(records.top.first.at, DateTime(2026, 1, 1));
+    });
+
+    test('keeps only the top ten', () {
+      final records = _play([for (var i = 1; i <= 15; i++) i]);
+      expect(records.top, hasLength(GameRecords.topSize));
+      expect(records.top.last.score, 6);
+    });
+
+    test('says where a round placed, or that it did not', () {
+      final ten = _play(List.filled(10, 50));
+      final low = recordRound(ten, _entry(1), higherIsBetter: true);
+      expect(low.rank, isNull);
+      final high = recordRound(ten, _entry(99), higherIsBetter: true);
+      expect(high.rank, 1);
+      expect(high.newBest, isTrue);
+      expect(high.previousBest, 50);
+    });
+
+    test('lower-is-better games order the other way', () {
+      final records = _play([30, 10, 20], higherIsBetter: false);
+      expect([for (final e in records.top) e.score], [10, 20, 30]);
+    });
+
+    test('a zero is never a new best', () {
+      final outcome = recordRound(
+        const GameRecords(),
+        _entry(0),
+        higherIsBetter: true,
+      );
+      expect(outcome.newBest, isFalse);
+    });
+
+    test('counts rounds per player, which drives difficulty', () {
+      var records = const GameRecords();
+      for (final player in ['a', 'a', 'b']) {
+        records = recordRound(
+          records,
+          _entry(1, player: player),
+          higherIsBetter: true,
+        ).records;
+      }
+      expect(records.roundsFor('a'), 2);
+      expect(records.roundsFor('b'), 1);
+      expect(records.roundsFor(null), 0);
+    });
+
+    test('survives a round trip through JSON', () {
+      final records = _play([4, 8]);
+      final back = GameRecords.fromJson(records.toJson());
+      expect([for (final e in back.top) e.score], [8, 4]);
+      expect(back.plays, 2);
+      expect(back.roundsFor(null), 2);
+    });
+  });
+
+  group('a saved round', () {
+    final saved = SavedRound(
+      gameId: 'catcher',
+      seed: 7,
+      mode: RoundMode.normal,
+      difficulty: const Difficulty(0.4),
+      elapsed: 12.5,
+      score: 9,
+      state: const {'lives': 2},
+      savedAt: DateTime(2026, 1, 1),
+    );
+
+    test('survives a round trip through JSON', () {
+      final back = SavedRound.fromJson(saved.toJson())!;
+      expect(back.seed, 7);
+      expect(back.elapsed, 12.5);
+      expect(back.difficulty, const Difficulty(0.4));
+      expect(back.resumePoint.state, {'lives': 2});
+    });
+
+    test('a corrupt save is dropped, not a crash', () {
+      expect(SavedRound.fromJson(const {'game': 'catcher'}), isNull);
+    });
+  });
+{{#dailyChallenge}}
+
+  group('the daily challenge', () {
+    test('one seed per game per day, the same on every device', () {
+      final morning = DateTime(2026, 3, 4, 8);
+      final evening = DateTime(2026, 3, 4, 22);
+      expect(dailySeed(morning, 'catcher'), dailySeed(evening, 'catcher'));
+      expect(
+        dailySeed(morning, 'catcher'),
+        isNot(dailySeed(DateTime(2026, 3, 5), 'catcher')),
+      );
+      expect(dayKey(morning), '2026-03-04');
+    });
+
+    test('keeps the best score of each day', () {
+      var records = const GameRecords();
+      for (final score in [4, 9, 2]) {
+        records = recordRound(
+          records,
+          _entry(score),
+          higherIsBetter: true,
+          dayKey: '2026-01-01',
+        ).records;
+      }
+      expect(records.dailyBest['2026-01-01'], 9);
+    });
+  });
+{{/dailyChallenge}}
+{{#achievements}}
+
+  group('achievements', () {
+    test('the first round earns its achievement, once', () {
+      final after = _play([1]);
+      const facts = RoundFacts(score: 1, mode: RoundMode.normal);
+      expect(newlyEarned(facts, after), contains('first_round'));
+      final earnedAlready = GameRecords(
+        plays: after.plays,
+        top: after.top,
+        achievements: const {'first_round'},
+      );
+      expect(newlyEarned(facts, earnedAlready), isNot(contains('first_round')));
+    });
+
+    test('every achievement has a unique id', () {
+      final ids = [for (final a in achievements) a.id];
+      expect(ids.toSet(), hasLength(ids.length));
+    });
+  });
+{{/achievements}}
+}

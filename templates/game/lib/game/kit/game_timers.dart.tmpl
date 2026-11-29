@@ -1,0 +1,94 @@
+/// Delays and repeats that run on **game time**.
+///
+/// The replacement for `Future.delayed` and `Timer` in game code. Those run
+/// on the wall clock: they keep counting while the engine is paused or the
+/// app is in the background, and on resume their callbacks land all at once
+/// or after the round has moved on. These advance only when
+/// [BaseGame.update] does, so a pause pauses them too.
+///
+/// Pure Dart, so a model can own one and be tested without Flame.
+class GameTimers {
+  final List<_Entry> _entries = [];
+  final List<_Entry> _adding = [];
+  bool _updating = false;
+
+  /// Run [callback] once, [seconds] of game time from now.
+  GameTimer after(double seconds, void Function() callback) =>
+      _add(_Entry(seconds, null, callback));
+
+  /// Run [callback] every [seconds] of game time, starting [seconds] from
+  /// now, until the returned timer is cancelled.
+  GameTimer every(double seconds, void Function() callback) {
+    assert(seconds > 0, 'a repeating timer needs a positive period');
+    return _add(_Entry(seconds, seconds, callback));
+  }
+
+  /// How many timers are waiting.
+  int get pending => _entries.length + _adding.length;
+
+  void cancelAll() {
+    for (final entry in [..._entries, ..._adding]) {
+      entry.cancelled = true;
+    }
+    _entries.clear();
+    _adding.clear();
+  }
+
+  GameTimer _add(_Entry entry) {
+    (_updating ? _adding : _entries).add(entry);
+    return GameTimer._(entry);
+  }
+
+  /// Advance every timer by [dt] seconds. Called by [BaseGame.update]; a
+  /// model that owns its own timers calls it from its own step.
+  void update(double dt) {
+    _updating = true;
+    try {
+      for (final entry in _entries) {
+        if (entry.cancelled) continue;
+        entry.left -= dt;
+        // A repeat that fell more than one period behind fires once and
+        // catches up, rather than firing a burst on a long frame.
+        if (entry.left <= 0) {
+          entry.callback();
+          final period = entry.period;
+          if (period == null) {
+            entry.cancelled = true;
+          } else {
+            entry.left += period;
+            if (entry.left <= 0) entry.left = period;
+          }
+        }
+      }
+    } finally {
+      _updating = false;
+    }
+    _entries
+      ..removeWhere((entry) => entry.cancelled)
+      ..addAll(_adding);
+    _adding.clear();
+  }
+}
+
+/// A handle on one [GameTimers] entry.
+class GameTimer {
+  GameTimer._(this._entry);
+
+  final _Entry _entry;
+
+  void cancel() => _entry.cancelled = true;
+
+  bool get isActive => !_entry.cancelled;
+
+  /// Seconds of game time until it next fires.
+  double get remaining => _entry.left;
+}
+
+class _Entry {
+  _Entry(this.left, this.period, this.callback);
+
+  double left;
+  final double? period;
+  final void Function() callback;
+  bool cancelled = false;
+}

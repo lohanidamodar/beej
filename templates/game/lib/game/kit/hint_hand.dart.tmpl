@@ -1,0 +1,139 @@
+import 'dart:math';
+import 'dart:ui';
+
+import 'package:flame/components.dart';
+
+import 'difficulty.dart';
+import 'palette.dart';
+
+enum HintGesture { tap, swipe, drag }
+
+/// A ghost hand that acts out the next move: a tap, a swipe, or a drag from
+/// one point to another.
+///
+/// It is how every rule is taught without a word: the game waits a moment
+/// ([hintDelayFor]), and if nobody acts, the hand shows what to do. Only
+/// ever point at something on screen, and test that doing exactly what the
+/// hint shows actually works — a hint that fails is worse than none.
+class HintHand extends PositionComponent {
+  HintHand() : super(priority: 200, anchor: Anchor.center);
+
+  final Vector2 _from = Vector2.zero();
+  final Vector2 _to = Vector2.zero();
+  HintGesture _gesture = HintGesture.tap;
+  bool _showing = false;
+  double _t = 0;
+
+  final Paint _fill = Paint()..color = const Color(0xE6FFFFFF);
+  final Paint _outline = Paint()
+    ..color = GamePalette.ink
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 3;
+  final Paint _ripple = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 3;
+  final Paint _trail = Paint()
+    ..color = const Color(0x88FFFFFF)
+    ..strokeWidth = 6
+    ..strokeCap = StrokeCap.round;
+
+  late final Path _hand = _buildHand();
+
+  bool get showing => _showing;
+
+  /// Show [gesture] at [from], moving to [to] for swipes and drags.
+  ///
+  /// Calling it again with the same move keeps the animation running rather
+  /// than restarting it, so a game may call this every frame while a target
+  /// moves.
+  void show(HintGesture gesture, Vector2 from, [Vector2? to]) {
+    final target = to ?? from;
+    if (_showing && _gesture == gesture && _from == from && _to == target) {
+      return;
+    }
+    if (!_showing || _gesture != gesture) _t = 0;
+    _gesture = gesture;
+    _from.setFrom(from);
+    _to.setFrom(target);
+    _showing = true;
+  }
+
+  void hide() => _showing = false;
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    if (_showing) _t += dt;
+  }
+
+  /// Seconds one gesture takes to play out.
+  static const double cycle = 1.6;
+
+  /// Seconds from [show] to the deepest point of the first press, so a game
+  /// can time the hand to a moving target.
+  static const double pressDelay = cycle / 4;
+
+  @override
+  void render(Canvas canvas) {
+    if (!_showing) return;
+    final phase = (_t % cycle) / cycle;
+    double x;
+    double y;
+    var press = 0.0;
+    switch (_gesture) {
+      case HintGesture.tap:
+        x = _from.x;
+        y = _from.y;
+        press = phase < 0.5 ? sin(phase * 2 * pi).abs() : 0;
+        if (phase > 0.2 && phase < 0.8) {
+          final r = 14 + 40 * (phase - 0.2);
+          _ripple.color = GamePalette.text.withValues(
+            alpha: 1 - (phase - 0.2) / 0.6,
+          );
+          canvas.drawCircle(Offset(x, y), r, _ripple);
+        }
+      case HintGesture.swipe:
+      case HintGesture.drag:
+        final travel = (phase / 0.75).clamp(0.0, 1.0);
+        final eased = travel * travel * (3 - 2 * travel);
+        x = _from.x + (_to.x - _from.x) * eased;
+        y = _from.y + (_to.y - _from.y) * eased;
+        press = phase < 0.8 ? 1 : 0;
+        if (phase < 0.85) {
+          canvas.drawLine(Offset(_from.x, _from.y), Offset(x, y), _trail);
+        }
+    }
+    canvas.save();
+    // The fingertip is the hand's origin, so it lands exactly on the target.
+    canvas.translate(x, y + 6 - press * 6);
+    final s = 1 - press * 0.08;
+    canvas.scale(s, s);
+    canvas.drawPath(_hand, _fill);
+    canvas.drawPath(_hand, _outline);
+    canvas.restore();
+  }
+
+  static Path _buildHand() {
+    // A pointing hand, fingertip at (0, 0), drawn below and to the right.
+    return Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(-9, 0, 18, 44),
+          const Radius.circular(9),
+        ),
+      )
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(-12, 30, 44, 40),
+          const Radius.circular(14),
+        ),
+      );
+  }
+}
+
+/// How long a player may hesitate before the hand shows the next move.
+/// A first round, and the young band, see it sooner.
+double hintDelayFor(Difficulty difficulty) {
+  if (difficulty.forgiving) return 1.5;
+  return difficulty.older ? 6 : 3;
+}

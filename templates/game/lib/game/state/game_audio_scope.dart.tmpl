@@ -1,0 +1,41 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'game_prefs.dart';
+import 'game_providers.dart';
+
+/// Keeps the music in step with the Music switch, and warms the sound
+/// effects while the player is still on the menu.
+///
+/// Wraps the whole app, so a switch flipped in Settings, on the menu or in
+/// the pause overlay takes effect at once, wherever it was flipped.
+class GameAudioScope extends ConsumerStatefulWidget {
+  const GameAudioScope({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  ConsumerState<GameAudioScope> createState() => _GameAudioScopeState();
+}
+
+class _GameAudioScopeState extends ConsumerState<GameAudioScope> {
+  @override
+  void initState() {
+    super.initState();
+    unawaited(ref.read(sfxPlayerProvider).preload());
+    if (ref.read(gamePrefsProvider).music) {
+      unawaited(ref.read(musicPlayerProvider).start());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(gamePrefsProvider.select((prefs) => prefs.music), (_, on) {
+      final music = ref.read(musicPlayerProvider);
+      unawaited(on ? music.start() : music.stop());
+    });
+    return widget.child;
+  }
+}

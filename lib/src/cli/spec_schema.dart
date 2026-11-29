@@ -22,6 +22,23 @@ String specJsonSchema() {
       "pattern": "^[a-z][a-z0-9_]*\$",
       "description": "Dart package name, snake_case. Required unless passed as the first CLI argument."
     },
+    "kind": {
+      "type": "string",
+      "enum": [${list(AppKind.values.map((v) => v.wire))}],
+      "default": "app",
+      "description": "app: tab or drawer navigation. game: a Flutter + Flame game that opens onto its own main menu, with a pause overlay, a results screen, local records and the game skills. nav and features.onboarding are ignored for a game."
+    },
+    "game": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Only read when kind is game.",
+      "properties": {
+        "collection": { "type": "boolean", "default": false, "description": "Several games behind a picker. Off: one game, whose main menu is the home screen." },
+        "passAndPlay": { "type": "boolean", "default": false, "description": "Players, a pass-the-device hand-off between turns, and a best score per player. Every turn in a round shares one seed." },
+        "dailyChallenge": { "type": "boolean", "default": true, "description": "A run of the day seeded from the date, the same on every device, with its own best score. Offline." },
+        "achievements": { "type": "boolean", "default": true, "description": "A few local achievements, evaluated from what each round did." }
+      }
+    },
     "displayName": {
       "type": "string",
       "description": "Human-facing name. Defaults to the titleised name."

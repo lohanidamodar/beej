@@ -1,0 +1,202 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+{{#picons}}
+import 'package:picons/picons.dart';
+{{/picons}}
+
+import '../../core/theme/tokens.dart';
+import '../../core/ui/views.dart';
+import '../../game/kit/difficulty.dart';
+import '../../game/records/players.dart';
+import '../../game/state/game_providers.dart';
+import '../../l10n/app_localizations.dart';
+import '../play/pass_and_play_views.dart';
+
+/// Who plays on this device, for Pass & Play.
+///
+/// A player is a picture first and a name second; the younger-player switch
+/// sets which difficulty band their turns use.
+class PlayersScreen extends ConsumerWidget {
+  const PlayersScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final players = ref.watch(playersProvider);
+    return Scaffold(
+      appBar: AppBar(title: Text(l10n.playersTitle)),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _edit(context, ref, null),
+        icon: const Icon({{iconAddPlayer}}),
+        label: Text(l10n.playersAdd),
+      ),
+      body: SafeArea(
+        top: false,
+        child: players.isEmpty
+            ? EmptyView(icon: {{iconPlayers}}, title: l10n.playersEmpty)
+            : ListView(
+                padding: const EdgeInsets.only(bottom: Spacing.fabClearance),
+                children: [
+                  for (final player in players)
+                    ListTile(
+                      leading: PlayerAvatar(player: player),
+                      title: Text(player.name),
+                      subtitle: player.band == PlayerBand.young
+                          ? Text(l10n.playersYoung)
+                          : null,
+                      onTap: () => _edit(context, ref, player),
+                      trailing: IconButton(
+                        tooltip: l10n.playersRemove,
+                        icon: const Icon({{iconRemove}}),
+                        onPressed: () => ref
+                            .read(playersProvider.notifier)
+                            .remove(player.id),
+                      ),
+                    ),
+                ],
+              ),
+      ),
+    );
+  }
+
+  Future<void> _edit(
+    BuildContext context,
+    WidgetRef ref,
+    Player? player,
+  ) async {
+    final result = await showModalBottomSheet<Player>(
+      context: context,
+      isScrollControlled: true,
+      // On the root navigator, so nothing in the app covers it.
+      useRootNavigator: true,
+      builder: (_) => _PlayerEditor(player: player, count: ref.read(playersProvider).length),
+    );
+    if (result == null) return;
+    final controller = ref.read(playersProvider.notifier);
+    if (player == null) {
+      controller.add(
+        name: result.name,
+        avatarIndex: result.avatarIndex,
+        band: result.band,
+      );
+    } else {
+      controller.update(result);
+    }
+  }
+}
+
+class _PlayerEditor extends StatefulWidget {
+  const _PlayerEditor({required this.player, required this.count});
+
+  final Player? player;
+  final int count;
+
+  @override
+  State<_PlayerEditor> createState() => _PlayerEditorState();
+}
+
+class _PlayerEditorState extends State<_PlayerEditor> {
+  late final TextEditingController _name = TextEditingController(
+    text: widget.player?.name ?? '',
+  );
+  late int _avatar = widget.player?.avatarIndex ?? widget.count % avatars.length;
+  late PlayerBand _band = widget.player?.band ?? PlayerBand.older;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final l10n = AppLocalizations.of(context);
+    final name = _name.text.trim().isEmpty
+        ? l10n.playerDefault(widget.count + 1)
+        : _name.text.trim();
+    Navigator.of(context).pop(
+      Player(
+        id: widget.player?.id ?? '',
+        name: name,
+        avatarIndex: _avatar,
+        band: _band,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(Spacing.xl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SectionLabel(l10n.playersAvatar),
+              Wrap(
+                spacing: Spacing.sm,
+                runSpacing: Spacing.sm,
+                children: [
+                  for (var i = 0; i < avatars.length; i++)
+                    Semantics(
+                      selected: i == _avatar,
+                      button: true,
+                      label: '${l10n.playersAvatar} ${i + 1}',
+                      excludeSemantics: true,
+                      child: InkResponse(
+                        onTap: () => setState(() => _avatar = i),
+                        radius: 32,
+                        child: Container(
+                          width: 56,
+                          height: 56,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: i == _avatar
+                                  ? scheme.primary
+                                  : const Color(0x00000000),
+                              width: 3,
+                            ),
+                          ),
+                          padding: const EdgeInsets.all(Spacing.xs),
+                          child: PlayerAvatar(
+                            player: Player(id: '', name: '', avatarIndex: i),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: Spacing.lg),
+              TextField(
+                controller: _name,
+                autofocus: widget.player == null,
+                textCapitalization: TextCapitalization.words,
+                decoration: InputDecoration(labelText: l10n.playersName),
+                onSubmitted: (_) => _save(),
+              ),
+              const SizedBox(height: Spacing.sm),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(l10n.playersYoung),
+                subtitle: Text(l10n.playersYoungBody),
+                value: _band == PlayerBand.young,
+                onChanged: (young) => setState(
+                  () => _band = young ? PlayerBand.young : PlayerBand.older,
+                ),
+              ),
+              const SizedBox(height: Spacing.lg),
+              FilledButton(onPressed: _save, child: Text(l10n.playersSave)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

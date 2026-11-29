@@ -1,0 +1,142 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+{{#picons}}
+import 'package:picons/picons.dart';
+{{/picons}}
+
+import '../../core/theme/tokens.dart';
+import '../../core/ui/views.dart';
+{{#achievements}}
+import '../../game/records/achievements.dart';
+{{/achievements}}
+{{#dailyChallenge}}
+import '../../game/records/daily.dart';
+{{/dailyChallenge}}
+import '../../game/records/records.dart';
+import '../../game/registry.dart';
+import '../../game/state/game_providers.dart';
+import '../../l10n/app_localizations.dart';
+
+/// The local leaderboard for one game: the best rounds on this device,
+/// {{#dailyChallenge}}today's challenge, {{/dailyChallenge}}{{#achievements}}and what has been earned. {{/achievements}}Offline, and never sent anywhere.
+class ScoresScreen extends ConsumerWidget {
+  const ScoresScreen({required this.gameId, super.key});
+
+  final String gameId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final entry = gameById(gameId);
+    final records = ref.watch(recordsProvider)[gameId] ?? const GameRecords();
+{{#passAndPlay}}
+    final players = {for (final p in ref.watch(playersProvider)) p.id: p};
+{{/passAndPlay}}
+{{#dailyChallenge}}
+    final today = records.dailyBest[dayKey(ref.watch(clockProvider)())];
+{{/dailyChallenge}}
+    final date = DateFormat.yMMMd(Localizations.localeOf(context).toString());
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          entry == null ? l10n.menuScores : '${entry.title(l10n)} · ${l10n.menuScores}',
+        ),
+      ),
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: Spacing.xxl),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(Spacing.lg),
+                  child: Text(
+                    l10n.scoresPlays(records.plays),
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ),
+{{#dailyChallenge}}
+                SectionLabel(l10n.scoresDaily),
+                ListTile(
+                  leading: const Icon({{iconDaily}}),
+                  title: Text(
+                    today == null ? l10n.scoresDailyNone : '$today',
+                  ),
+                ),
+{{/dailyChallenge}}
+                SectionLabel(l10n.scoresTop),
+                if (records.top.isEmpty)
+                  EmptyView(
+                    icon: {{iconScores}},
+                    title: l10n.scoresEmpty,
+                    message: l10n.scoresEmptyBody,
+                  )
+                else
+                  for (final (index, score) in records.top.indexed)
+                    ListTile(
+                      leading: CircleAvatar(child: Text('${index + 1}')),
+                      title: Text(
+                        '${score.score}',
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      subtitle: Text(
+                        [
+                          date.format(score.at),
+{{#passAndPlay}}
+                          if (players[score.playerId] case final player?)
+                            player.name,
+{{/passAndPlay}}
+                        ].join(' · '),
+                      ),
+                    ),
+{{#achievements}}
+                SectionLabel(l10n.scoresAchievements),
+                for (final achievement in achievements)
+                  _AchievementTile(
+                    achievement: achievement,
+                    earned: records.achievements.contains(achievement.id),
+                  ),
+{{/achievements}}
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+{{#achievements}}
+
+class _AchievementTile extends StatelessWidget {
+  const _AchievementTile({required this.achievement, required this.earned});
+
+  final Achievement achievement;
+  final bool earned;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    return ListTile(
+      leading: Icon(
+        earned ? achievement.icon : {{iconLocked}},
+        color: earned ? scheme.primary : scheme.onSurfaceVariant,
+      ),
+      title: Text(achievement.title(l10n)),
+      // Locked ones still say how to earn them: a goal, not a mystery.
+      subtitle: Text(
+        earned
+            ? achievement.description(l10n)
+            : '${l10n.scoresLocked} · ${achievement.description(l10n)}',
+      ),
+    );
+  }
+}
+{{/achievements}}

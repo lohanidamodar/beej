@@ -144,7 +144,8 @@ class BaseBrick extends Brick {
     ),
 
     // --- One placeholder screen per declared tab ---
-    for (final tab in spec.tabs)
+    // A game has no tabs: its screens come from the game brick.
+    for (final tab in spec.isGame ? const <TabSpec>[] : spec.tabs)
       TemplateFile(
         'base/lib/features/feature_screen.dart.tmpl',
         'lib/features/${tab.id}/${tab.id}_screen.dart',
@@ -180,10 +181,13 @@ class BaseBrick extends Brick {
       'base/test/app_smoke_test.dart.tmpl',
       'test/app_smoke_test.dart',
     ),
-    const TemplateFile(
-      'base/test/responsive_test.dart.tmpl',
-      'test/responsive_test.dart',
-    ),
+    // Asserts the bottom bar and the rail, which a game does not have; the
+    // accessibility suite lays every game screen out at both sizes instead.
+    if (!spec.isGame)
+      const TemplateFile(
+        'base/test/responsive_test.dart.tmpl',
+        'test/responsive_test.dart',
+      ),
     const TemplateFile(
       'base/test/support/test_app.dart.tmpl',
       'test/support/test_app.dart',

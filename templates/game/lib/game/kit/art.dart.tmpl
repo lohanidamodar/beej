@@ -1,0 +1,110 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter/services.dart' show AssetBundle, rootBundle;
+import 'package:flutter_svg/flutter_svg.dart';
+
+/// The art loader: where pictures come from.
+///
+/// Draw art as SVG (see docs/GAME_UI_GUIDELINES.md, "Art direction") and
+/// turn each into an image **once**, when the game loads. After that it is a
+/// [RasterArt] like any PNG, so drawing it costs no more than a PNG would —
+/// never parse or draw SVG paths per frame.
+///
+/// SVG rather than PNG for two reasons: it is sharp at any density, and it
+/// can be recoloured exactly ([Recolour]).
+abstract final class SvgArt {
+  /// The source of the SVG asset at [path].
+  static Future<String> load(String path, {AssetBundle? bundle}) =>
+      (bundle ?? rootBundle).loadString(path);
+
+  /// [layers] — SVG sources sharing one viewBox — drawn in order onto one
+  /// image [width] × [height] pixels.
+  static Future<RasterArt> compose(
+    List<String> layers, {
+    required int width,
+    required int height,
+  }) async {
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    for (final svg in layers) {
+      final info = await vg.loadPicture(SvgStringLoader(svg), null);
+      try {
+        canvas.save();
+        canvas.scale(width / info.size.width, height / info.size.height);
+        canvas.drawPicture(info.picture);
+        canvas.restore();
+      } finally {
+        info.picture.dispose();
+      }
+    }
+    final picture = recorder.endRecording();
+    try {
+      return RasterArt(await picture.toImage(width, height));
+    } finally {
+      picture.dispose();
+    }
+  }
+
+  /// One SVG as an image [width] × [height] pixels.
+  static Future<RasterArt> raster(
+    String svg, {
+    required int width,
+    required int height,
+  }) => compose([svg], width: width, height: height);
+}
+
+/// A loaded image with its source rectangle cached.
+///
+/// **One owner per image.** Whoever creates a [RasterArt] disposes it; a
+/// second holder that must outlive the first keeps its own `image.clone()`.
+/// Painting an image someone else already disposed is a crash.
+class RasterArt {
+  RasterArt(this.image)
+    : source = ui.Rect.fromLTWH(
+        0,
+        0,
+        image.width.toDouble(),
+        image.height.toDouble(),
+      );
+
+  final ui.Image image;
+  final ui.Rect source;
+
+  static final ui.Paint _paint = ui.Paint()
+    ..filterQuality = ui.FilterQuality.low;
+
+  void draw(ui.Canvas canvas, ui.Rect destination) {
+    canvas.drawImageRect(image, source, destination, _paint);
+  }
+
+  void dispose() => image.dispose();
+}
+
+/// Swaps reserved token colours for real ones in SVG source.
+///
+/// Mark every recolourable region with one reserved fill (say `#FF00A0` for
+/// "outfit") that is used for nothing else. A plain text swap is then
+/// exact: no colour-filter maths, no muddy tints.
+class Recolour {
+  const Recolour(this.swaps);
+
+  /// Token hex (`#FF00A0`) to the colour that replaces it.
+  final Map<String, ui.Color> swaps;
+
+  String apply(String svg) {
+    var out = svg;
+    for (final MapEntry(key: token, value: colour) in swaps.entries) {
+      out = out.replaceAll(
+        RegExp(RegExp.escape(token), caseSensitive: false),
+        hex(colour),
+      );
+    }
+    return out;
+  }
+
+  /// `#RRGGBB` for [c], ignoring alpha.
+  static String hex(ui.Color c) {
+    final rgb = c.toARGB32() & 0xFFFFFF;
+    return '#${rgb.toRadixString(16).padLeft(6, '0').toUpperCase()}';
+  }
+}

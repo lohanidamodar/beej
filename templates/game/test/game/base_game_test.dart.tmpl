@@ -1,0 +1,126 @@
+import 'package:flame_test/flame_test.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:{{name}}/game/kit/difficulty.dart';
+import 'package:{{name}}/game/kit/feedback.dart';
+import 'package:{{name}}/game/kit/round_config.dart';
+import 'package:{{name}}/game/kit/sfx.dart';
+import 'package:{{name}}/game/state/game_prefs.dart';
+
+import '../support/stub_game.dart';
+
+/// The base game's promises: one game clock, held by hit-stop and by pause,
+/// steady steps after a long frame, and a round that ends exactly once.
+///
+/// `testWithGame` is the flame_test way to test a game: it builds the game,
+/// loads it at a fixed size, and hands it to the test to step by hand.
+RoundConfig _config({ResumePoint? resume}) => RoundConfig(
+  seed: 1,
+  difficulty: const Difficulty(0.5),
+  feedback: GameFeedback(
+    prefs: const GamePrefs(sound: false, haptics: false),
+    sfx: const SilentSfxPlayer(),
+  ),
+  resume: resume,
+);
+
+void main() {
+  testWithGame<StubGame>(
+    'the round clock runs on game time',
+    () => StubGame(_config(), length: 10),
+    (game) async {
+      game.update(0.1);
+      expect(game.elapsed, closeTo(0.1, 1e-9));
+      expect(game.secondsLeft.value, 10);
+    },
+  );
+
+  testWithGame<StubGame>(
+    'a hit-stop holds the clock, so it never costs play time',
+    () => StubGame(_config(), length: 10),
+    (game) async {
+      game.update(0.1);
+      game.hitStop(0.06);
+      expect(game.isStopped, isTrue);
+      game.update(0.03);
+      expect(game.elapsed, closeTo(0.1, 1e-9));
+      // 0.03 s of stop is left: it holds, and the other 0.01 s plays.
+      game.update(0.04);
+      expect(game.isStopped, isFalse);
+      expect(game.elapsed, closeTo(0.11, 1e-9));
+      game.update(0.02);
+      expect(game.elapsed, closeTo(0.13, 1e-9));
+    },
+  );
+
+  testWithGame<StubGame>(
+    'overlapping stops take the longer, not the sum',
+    () => StubGame(_config(), length: 10),
+    (game) async {
+      game.hitStop(0.05);
+      game.hitStop(0.12);
+      game.hitStop(0.04);
+      game.update(0.11);
+      expect(game.isStopped, isTrue);
+      game.update(0.02);
+      expect(game.isStopped, isFalse);
+    },
+  );
+
+  testWithGame<StubGame>(
+    'a long frame advances at most maxFrame, in steps',
+    () => StubGame(_config(), length: 10),
+    (game) async {
+      game.update(3);
+      expect(game.elapsed, closeTo(0.25, 1e-9));
+    },
+  );
+
+  testWithGame<StubGame>(
+    'game-time timers wait for the game, not the wall clock',
+    () => StubGame(_config(), length: 10),
+    (game) async {
+      var fired = 0;
+      game.timers.after(0.5, () => fired++);
+      game.update(0.2);
+      expect(fired, 0);
+      game.pauseEngine();
+      expect(game.acceptingInput, isFalse);
+      // Paused: Flame stops calling update, so nothing advances.
+      game.resumeEngine();
+      game.update(0.2);
+      game.update(0.2);
+      expect(fired, 1);
+    },
+  );
+
+  testWithGame<StubGame>(
+    'the round reports its score once, after the linger',
+    () => StubGame(_config(), length: 0.2),
+    (game) async {
+      final reported = <int>[];
+      game.onFinished = reported.add;
+      for (var i = 0; i < 20; i++) {
+        game.update(0.05);
+      }
+      expect(game.isOver, isTrue);
+      expect(game.acceptingInput, isFalse);
+      expect(reported, [7]);
+      game.endRound();
+      game.update(1);
+      expect(reported, [7]);
+    },
+  );
+
+  testWithGame<StubGame>(
+    'Continue picks the clock up where it stopped',
+    () => StubGame(
+      _config(resume: const ResumePoint(elapsed: 4, state: {'score': 3})),
+      length: 10,
+    ),
+    (game) async {
+      expect(game.elapsed, 4);
+      expect(game.secondsLeft.value, 6);
+      expect(game.currentScore, 3);
+    },
+  );
+}

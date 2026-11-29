@@ -23,6 +23,9 @@ import '../../l10n/app_localizations.dart';
 {{#appwrite}}
 import '../auth/auth_controller.dart';
 {{/appwrite}}
+{{#game}}
+import 'game_settings_tiles.dart';
+{{/game}}
 import 'widgets/accent_tile.dart';
 import 'widgets/language_tile.dart';
 import 'widgets/text_scale_tile.dart';
@@ -47,6 +50,13 @@ List<SettingsSection> settingsSections(BuildContext context, WidgetRef ref) {
   final feedback = ref.watch(userFeedbackProvider);
 
   return [
+{{#game}}
+    // First: in a game, how it sounds and moves is what people come here for.
+    SettingsSection(
+      title: l10n.settingsGame,
+      tiles: gameSettingsTiles(context, ref),
+    ),
+{{/game}}
     SettingsSection(
       title: l10n.settingsAppearance,
       tiles: const [AccentTile(), ThemeModeTile(), TextScaleTile()],

@@ -50,6 +50,15 @@ final coveringSpecs = <AppSpec>[
   // Agent config off, so the brick's absence is covered as well as its
   // presence — an always-on brick hides bugs in the "off" path.
   specOf(const SpecInput(name: 'a1', agentConfig: false)),
+  // A game with every game option on.
+  specOf(
+    const SpecInput(
+      name: 'a1',
+      kind: AppKind.game,
+      collection: true,
+      passAndPlay: true,
+    ),
+  ),
 ];
 
 /// Paths the plan writes, for readable set assertions.
@@ -488,15 +497,39 @@ void main() {
   });
 
   group('agent tooling', () {
-    test('a default project gets .mcp.json and every skill', () async {
+    test('a default project gets .mcp.json and every app skill', () async {
       final plan = await planFor(const SpecInput(name: 'a1'));
       expect(pathsOf(plan), contains('.mcp.json'));
+      for (final skill in SkillKind.values) {
+        expect(
+          pathsOf(plan).contains('.claude/skills/${skill.wire}/SKILL.md'),
+          !skill.game,
+          reason: skill.game
+              ? '${skill.wire} is a game skill, and this is an app'
+              : '${skill.wire} missing',
+        );
+      }
+    });
+
+    test('a game gets every skill, the game ones with their licences', () async {
+      final plan = await planFor(
+        const SpecInput(name: 'a1', kind: AppKind.game),
+      );
       for (final skill in SkillKind.values) {
         expect(
           pathsOf(plan),
           contains('.claude/skills/${skill.wire}/SKILL.md'),
           reason: '${skill.wire} missing',
         );
+        // Every vendored skill carries its licence; beej's own does not
+        // need one.
+        if (skill.game && skill != SkillKind.gameAppGuidelines) {
+          expect(
+            pathsOf(plan),
+            contains('.claude/skills/${skill.wire}/LICENSE'),
+            reason: '${skill.wire} ships without its LICENSE',
+          );
+        }
       }
     });
 
@@ -556,7 +589,9 @@ void main() {
     });
 
     test('every skill ships a SKILL.md with frontmatter', () async {
-      final plan = await planFor(const SpecInput(name: 'a1'));
+      final plan = await planFor(
+        const SpecInput(name: 'a1', kind: AppKind.game),
+      );
       for (final skill in SkillKind.values) {
         final content = contentOf(
           plan,

@@ -1,0 +1,87 @@
+import 'package:material_ui/material_ui.dart';
+{{#picons}}
+import 'package:picons/picons.dart';
+{{/picons}}
+
+import '../kit/difficulty.dart';
+
+/// A picture and a colour: who a player is, before any name.
+///
+/// Players who cannot read yet still find themselves by picture, so every
+/// place that names a player shows its avatar first.
+class Avatar {
+  const Avatar(this.icon, this.color);
+
+  final IconData icon;
+  final Color color;
+}
+
+/// The avatars to choose from. Distinct in both picture and colour, so no
+/// two are told apart by colour alone.
+const List<Avatar> avatars = [
+  Avatar({{iconAvatar0}}, Color(0xFFE5484D)),
+  Avatar({{iconAvatar1}}, Color(0xFF2F6FDB)),
+  Avatar({{iconAvatar2}}, Color(0xFF2E9E5B)),
+  Avatar({{iconAvatar3}}, Color(0xFFF2A007)),
+  Avatar({{iconAvatar4}}, Color(0xFF8E4EC6)),
+  Avatar({{iconAvatar5}}, Color(0xFF12A594)),
+  Avatar({{iconAvatar6}}, Color(0xFFD6409F)),
+  Avatar({{iconAvatar7}}, Color(0xFF6E56CF)),
+];
+
+/// Someone who plays on this device.
+@immutable
+class Player {
+  const Player({
+    required this.id,
+    required this.name,
+    required this.avatarIndex,
+    this.band = PlayerBand.older,
+  });
+
+  final String id;
+  final String name;
+  final int avatarIndex;
+
+  /// Which difficulty band their rounds use.
+  final PlayerBand band;
+
+  Avatar get avatar => avatars[avatarIndex % avatars.length];
+
+  Player copyWith({String? name, int? avatarIndex, PlayerBand? band}) =>
+      Player(
+        id: id,
+        name: name ?? this.name,
+        avatarIndex: avatarIndex ?? this.avatarIndex,
+        band: band ?? this.band,
+      );
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'avatar': avatarIndex,
+    'band': band.name,
+  };
+
+  static Player? fromJson(Map<String, Object?> json) {
+    final id = json['id'];
+    if (id is! String) return null;
+    return Player(
+      id: id,
+      name: json['name'] as String? ?? '',
+      avatarIndex: (json['avatar'] as num? ?? 0).toInt(),
+      band: PlayerBand.values.asNameMap()[json['band']] ?? PlayerBand.older,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is Player &&
+      other.id == id &&
+      other.name == name &&
+      other.avatarIndex == avatarIndex &&
+      other.band == band;
+
+  @override
+  int get hashCode => Object.hash(id, name, avatarIndex, band);
+}

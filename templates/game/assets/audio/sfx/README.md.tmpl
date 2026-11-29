@@ -1,0 +1,16 @@
+# Sound effects
+
+Synthesised by `dart run tool/gen_sfx.dart`, one file per entry in `Sfx`
+(`lib/game/kit/sfx.dart`), and one per extra take: `tap.wav`, `tap_1.wav`,
+`tap_2.wav`.
+
+Replace any file with a recorded sound, keeping its name. Before you do:
+
+- **Licence.** Record it yourself or use CC0. Anything else needs its
+  licence registered with `LicenseRegistry` and listed in the About screen.
+- **Loudness order.** Routine sounds sit below rewards; a warning is never
+  quieter than routine.
+- **Phone speakers.** Most play little under ~300 Hz. Give every warning
+  some mid-range, or it is felt as nothing.
+
+`test/game/hygiene_test.dart` fails if a take is missing.

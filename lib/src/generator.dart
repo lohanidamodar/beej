@@ -108,8 +108,14 @@ class Generator {
 
     if (runPubGet) {
       await _pubGetAndL10n(target, skipped);
+      if (spec.isGame) await _synthesiseSounds(target, skipped);
     } else {
       skipped.add('flutter pub get (skipped by request)');
+      if (spec.isGame) {
+        skipped.add(
+          'sound synthesis — run `dart run tool/gen_sfx.dart` in the project',
+        );
+      }
     }
     if (runFormat && runPubGet) {
       final formatted = await flutter.format(target);
@@ -214,6 +220,14 @@ class Generator {
         '  this one no longer looks the way beej expects'
         '${version == null ? '' : ' on $version'}.\n'
         '  beej needs its anchor updated for this Flutter release.';
+  }
+
+  /// A game ships no binary sounds in beej; it synthesises them on the spot,
+  /// with the same tool the project keeps for changing them later.
+  Future<void> _synthesiseSounds(String target, List<String> skipped) async {
+    _report('dart run tool/gen_sfx.dart');
+    final result = await flutter.dartRun(target, 'tool/gen_sfx.dart');
+    if (!result.ok) skipped.add('sound synthesis:\n${result.output}');
   }
 
   Future<void> _pubGetAndL10n(String target, List<String> skipped) async {

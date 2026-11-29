@@ -174,6 +174,11 @@ List<SpecIssue> validateSpec(AppSpec spec) {
   _validateOrg(spec, issues);
   _validateDisplay(spec, issues);
   _validatePlatforms(spec, issues);
+  if (spec.isGame) {
+    _validateGame(spec, issues);
+  } else {
+    _validateApp(spec, issues);
+  }
   _validateNavigation(spec, issues);
   _validateLocales(spec, issues);
   _validateBackend(spec, issues);
@@ -308,6 +313,64 @@ void _validatePlatforms(AppSpec spec, List<SpecIssue> issues) {
   }
 }
 
+/// A game has no tab bar and no onboarding, so those choices are ignored.
+///
+/// Warnings rather than errors: they may come from the saved `beej config`
+/// rather than from this command, and refusing every game because the
+/// config prefers a drawer would make the config useless for games.
+void _validateGame(AppSpec spec, List<SpecIssue> issues) {
+  if (spec.tabs.isNotEmpty) {
+    issues.add(
+      const SpecIssue(
+        IssueLevel.warning,
+        'nav.tabs',
+        'a game has no tab bar — the tabs are ignored',
+        hint: 'the main menu is the home screen; add screens as routes',
+      ),
+    );
+  }
+  if (spec.navStyle != NavStyle.tabsAndDrawer) {
+    issues.add(
+      const SpecIssue(
+        IssueLevel.warning,
+        'nav.style',
+        'a game has no navigation chrome — the style is ignored',
+      ),
+    );
+  }
+  if (spec.features.onboarding) {
+    issues.add(
+      const SpecIssue(
+        IssueLevel.warning,
+        'features.onboarding',
+        'a game teaches by showing, not by a welcome — onboarding is ignored',
+        hint:
+            'the first round is forgiving and a hint hand acts out each move; '
+            'see docs/GAME_UI_GUIDELINES.md',
+      ),
+    );
+  }
+}
+
+/// Game options on a plain app do nothing, which is worth saying once.
+void _validateApp(AppSpec spec, List<SpecIssue> issues) {
+  const defaults = GameOptions();
+  final game = spec.game;
+  if (game.collection != defaults.collection ||
+      game.passAndPlay != defaults.passAndPlay ||
+      game.dailyChallenge != defaults.dailyChallenge ||
+      game.achievements != defaults.achievements) {
+    issues.add(
+      const SpecIssue(
+        IssueLevel.warning,
+        'game',
+        'game options are set but kind is app — they are ignored',
+        hint: 'use kind: game (--kind game)',
+      ),
+    );
+  }
+}
+
 void _validateNavigation(AppSpec spec, List<SpecIssue> issues) {
   // A Navigator shell has no URL strategy and no deep-link parsing, so a web
   // build would ship with unroutable URLs. go_router is the only web-safe
@@ -332,6 +395,9 @@ void _validateNavigation(AppSpec spec, List<SpecIssue> issues) {
       ),
     );
   }
+
+  // A game has no destinations to check; _validateGame covers its tabs.
+  if (spec.isGame) return;
 
   final tabs = spec.tabs;
   if (tabs.isEmpty) {

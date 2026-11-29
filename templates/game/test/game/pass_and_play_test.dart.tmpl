@@ -1,0 +1,46 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:{{name}}/game/records/pass_and_play.dart';
+import 'package:{{name}}/game/records/players.dart';
+
+void main() {
+  const a = Player(id: 'a', name: 'A', avatarIndex: 0);
+  const b = Player(id: 'b', name: 'B', avatarIndex: 1);
+  const c = Player(id: 'c', name: 'C', avatarIndex: 2);
+
+  test('every player takes one turn, in order, then the standings', () {
+    var s = PassAndPlaySession.start(gameId: 'g', players: [a, b], seed: 5);
+    expect(s.stage, TurnStage.handoff);
+    s = s.begin().finishTurn(3).next();
+    expect(s.current, b);
+    expect(s.stage, TurnStage.handoff);
+    s = s.begin().finishTurn(8).next();
+    expect(s.stage, TurnStage.roundResult);
+    expect([for (final (p, _) in s.standings) p], [b, a]);
+    expect(s.winners, [b]);
+  });
+
+  test('a tie is everyone at the top, in turn order', () {
+    var s = PassAndPlaySession.start(gameId: 'g', players: [a, b, c], seed: 5);
+    for (final score in [4, 4, 1]) {
+      s = s.begin().finishTurn(score).next();
+    }
+    expect(s.winners, [a, b]);
+  });
+
+  test('a transition from the wrong stage throws, never skips a player', () {
+    final s = PassAndPlaySession.start(gameId: 'g', players: [a], seed: 5);
+    expect(() => s.finishTurn(1), throwsStateError);
+  });
+
+  test('a rematch keeps the players and changes the challenge', () {
+    final s = PassAndPlaySession.start(gameId: 'g', players: [a, b], seed: 5);
+    final again = s.rematch(6);
+    expect(again.players, s.players);
+    expect(again.seed, 6);
+    expect(again.stage, TurnStage.handoff);
+  });
+
+  test('a player survives a round trip through JSON', () {
+    expect(Player.fromJson(b.toJson()), b);
+  });
+}

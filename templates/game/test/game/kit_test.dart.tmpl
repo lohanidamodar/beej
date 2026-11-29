@@ -1,0 +1,172 @@
+import 'dart:math';
+
+import 'package:flame/components.dart' show Vector2;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:{{name}}/game/kit/difficulty.dart';
+import 'package:{{name}}/game/kit/game_timers.dart';
+import 'package:{{name}}/game/kit/input.dart';
+import 'package:{{name}}/game/kit/round_config.dart';
+import 'package:{{name}}/game/kit/sfx.dart';
+import 'package:{{name}}/game/kit/shuffle_bag.dart';
+
+void main() {
+  group('Difficulty', () {
+    test('a first round is forgiving, at the bottom of the band', () {
+      final young = Difficulty.forRound(band: PlayerBand.young, roundsPlayed: 0);
+      final older = Difficulty.forRound(band: PlayerBand.older, roundsPlayed: 0);
+      expect(young.forgiving, isTrue);
+      expect(young.level, 0);
+      expect(older.forgiving, isTrue);
+      expect(older.level, Difficulty.olderFloor);
+    });
+
+    test('the young band never passes its ceiling', () {
+      final d = Difficulty.forRound(band: PlayerBand.young, roundsPlayed: 50);
+      expect(d.level, Difficulty.youngCeiling);
+      expect(d.forgiving, isFalse);
+    });
+
+    test('beating par climbs one extra step', () {
+      final usual = Difficulty.forRound(band: PlayerBand.older, roundsPlayed: 2);
+      final sharp = Difficulty.forRound(
+        band: PlayerBand.older,
+        roundsPlayed: 2,
+        skill: 1,
+      );
+      expect(sharp.level, closeTo(usual.level + Difficulty.stepPerRound, 1e-9));
+    });
+
+    test('survives a round trip through JSON', () {
+      const d = Difficulty(0.6, forgiving: true, older: false);
+      expect(Difficulty.fromJson(d.toJson()), d);
+    });
+  });
+
+  group('Heat', () {
+    test('climbs a level every step good moves, up to max', () {
+      final heat = Heat();
+      for (var i = 0; i < Heat.defaultStep - 1; i++) {
+        expect(heat.good(), isFalse);
+      }
+      expect(heat.good(), isTrue);
+      expect(heat.level, 1);
+      for (var i = 0; i < 100; i++) {
+        heat.good();
+      }
+      expect(heat.level, Heat.defaultMax);
+    });
+
+    test('one slip cools it right down, and takes nothing else', () {
+      final heat = Heat();
+      for (var i = 0; i < 7; i++) {
+        heat.good();
+      }
+      expect(heat.slip(), isTrue);
+      expect(heat.level, 0);
+      expect(heat.best, 2);
+      expect(heat.speed(0.15), 1);
+    });
+  });
+
+  group('RoundRandom', () {
+    test('the rules stream does not move when effects draw', () {
+      final calm = RoundRandom(42);
+      final busy = RoundRandom(42);
+      for (var i = 0; i < 100; i++) {
+        busy.effects.nextDouble();
+        busy.looks.nextDouble();
+      }
+      expect(
+        [for (var i = 0; i < 10; i++) busy.rules.nextInt(1000)],
+        [for (var i = 0; i < 10; i++) calm.rules.nextInt(1000)],
+      );
+    });
+  });
+
+  group('ShuffleBag', () {
+    test('deals every item before repeating, never across the seam', () {
+      final bag = ShuffleBag([1, 2, 3, 4], Random(3));
+      int? last;
+      for (var pass = 0; pass < 25; pass++) {
+        final dealt = [for (var i = 0; i < 4; i++) bag.next()];
+        expect(dealt.toSet(), {1, 2, 3, 4});
+        expect(dealt.first, isNot(last));
+        last = dealt.last;
+      }
+    });
+  });
+
+  group('GameTimers', () {
+    test('after fires once; every repeats until cancelled', () {
+      final timers = GameTimers();
+      var once = 0;
+      var repeats = 0;
+      timers.after(0.3, () => once++);
+      final every = timers.every(0.1, () => repeats++);
+      for (var i = 0; i < 10; i++) {
+        timers.update(0.1);
+      }
+      expect(once, 1);
+      expect(repeats, 10);
+      every.cancel();
+      timers.update(1);
+      expect(repeats, 10);
+      expect(timers.pending, 0);
+    });
+
+    test('a timer added inside a callback starts on the next update', () {
+      final timers = GameTimers();
+      var inner = 0;
+      timers.after(0.1, () => timers.after(0.1, () => inner++));
+      timers.update(0.1);
+      expect(inner, 0);
+      timers.update(0.1);
+      expect(inner, 1);
+    });
+  });
+
+  group('sound takes', () {
+    test('a repeated sound never plays the same take twice running', () {
+      final picker = VariantPicker(Random(1));
+      var last = -1;
+      for (var i = 0; i < 200; i++) {
+        final take = picker.next(Sfx.tap);
+        expect(take, isNot(last));
+        expect(take, inInclusiveRange(0, Sfx.tap.variants - 1));
+        last = take;
+      }
+    });
+  });
+
+  group('input', () {
+    test('arrows, WASD and a gamepad all mean the same actions', () {
+      expect(actionFor(LogicalKeyboardKey.arrowLeft), GameAction.left);
+      expect(actionFor(LogicalKeyboardKey.keyA), GameAction.left);
+      expect(actionFor(LogicalKeyboardKey.gameButtonA), GameAction.primary);
+      expect(actionFor(LogicalKeyboardKey.escape), GameAction.pause);
+      expect(actionFor(LogicalKeyboardKey.gameButtonStart), GameAction.pause);
+    });
+
+    test('one finger leads; a cancel releases like an end', () {
+      final pointer = SinglePointer();
+      expect(pointer.start(1), isTrue);
+      expect(pointer.start(2), isFalse, reason: 'a second finger is ignored');
+      expect(pointer.release(2), isFalse);
+      expect(pointer.release(1), isTrue);
+      expect(pointer.isHeld, isFalse);
+    });
+
+    test('a tap reaches the nearest target within reach', () {
+      final targets = [Vector2(0, 0), Vector2(100, 0)];
+      expect(
+        nearestWithin(Vector2(80, 10), targets, (v) => v, radius: 48),
+        targets[1],
+      );
+      expect(
+        nearestWithin(Vector2(50, 200), targets, (v) => v, radius: 48),
+        isNull,
+      );
+    });
+  });
+}

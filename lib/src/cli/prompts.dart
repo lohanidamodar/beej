@@ -32,6 +32,60 @@ Future<SpecInput> promptForMissing(
     );
   }
 
+  if (result.kind == null) {
+    final choice = _choose(console, 'What are you making?', [
+      _Choice('app', 'An app — tab or drawer navigation'),
+      _Choice('game', 'A Flame game — main menu, pause, results, records'),
+    ]);
+    result = result.overriddenBy(
+      SpecInput(kind: choice == 'game' ? AppKind.game : AppKind.app),
+    );
+  }
+  final isGame = result.kind == AppKind.game;
+
+  if (isGame) {
+    if (result.collection == null) {
+      result = result.overriddenBy(
+        SpecInput(
+          collection: _confirm(
+            console,
+            'Several games behind a picker? (no: one game)',
+            defaultYes: false,
+          ),
+        ),
+      );
+    }
+    if (result.passAndPlay == null) {
+      result = result.overriddenBy(
+        SpecInput(
+          passAndPlay: _confirm(
+            console,
+            'Pass & Play — players taking turns on one device?',
+            defaultYes: false,
+          ),
+        ),
+      );
+    }
+    if (result.dailyChallenge == null) {
+      result = result.overriddenBy(
+        SpecInput(
+          dailyChallenge: _confirm(
+            console,
+            'A daily challenge?',
+            defaultYes: true,
+          ),
+        ),
+      );
+    }
+    if (result.achievements == null) {
+      result = result.overriddenBy(
+        SpecInput(
+          achievements: _confirm(console, 'Achievements?', defaultYes: true),
+        ),
+      );
+    }
+  }
+
   if (result.displayName == null) {
     final suggested = _titleize(result.name ?? '');
     result = result.overriddenBy(
@@ -47,7 +101,7 @@ Future<SpecInput> promptForMissing(
         description: _text(
           console,
           'One-line description',
-          defaultValue: 'A new Flutter app.',
+          defaultValue: isGame ? 'A new Flutter game.' : 'A new Flutter app.',
         ),
       ),
     );
@@ -111,7 +165,7 @@ Future<SpecInput> promptForMissing(
     }
   }
 
-  if (result.navStyle == null) {
+  if (result.navStyle == null && !isGame) {
     final choice = _choose(console, 'Navigation', [
       _Choice('tabs+drawer', 'Bottom tabs, plus a drawer for the long tail'),
       _Choice('tabs', 'Bottom tabs only (rail when wide)'),
@@ -122,7 +176,7 @@ Future<SpecInput> promptForMissing(
     );
   }
 
-  if (result.tabs == null) {
+  if (result.tabs == null && !isGame) {
     final raw = _text(
       console,
       'Destinations (comma-separated; Settings is added for you)',
@@ -208,7 +262,7 @@ Future<SpecInput> promptForMissing(
     );
   }
 
-  if (result.onboarding == null) {
+  if (result.onboarding == null && !isGame) {
     result = result.overriddenBy(
       SpecInput(
         onboarding: _confirm(

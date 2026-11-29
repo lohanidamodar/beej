@@ -73,5 +73,79 @@ class AgentConfigBrick extends Brick {
       'references/apple.md',
       'references/play.md',
     ],
+    // Game skills. Every vendored one keeps its LICENSE beside it: MIT and
+    // Apache-2.0 both require the licence text to travel with a copy.
+    SkillKind.gameAppGuidelines => const ['SKILL.md'],
+    SkillKind.flameBestPractices => const ['LICENSE', 'SKILL.md'],
+    SkillKind.flameCli => const [
+      'LICENSE',
+      'SKILL.md',
+      'references/commands.md',
+    ],
+    SkillKind.gameUiUx => const [
+      'LICENSE',
+      'SKILL.md',
+      'references/layout-and-flow.md',
+    ],
+    SkillKind.inputSystems => const [
+      'LICENSE',
+      'SKILL.md',
+      'references/buffering-and-accessibility.md',
+    ],
+    SkillKind.gameFeel => const [
+      'LICENSE',
+      'SKILL.md',
+      'references/feedback-recipes.md',
+    ],
+    SkillKind.audioDesign => const [
+      'LICENSE',
+      'SKILL.md',
+      'references/adaptive-music.md',
+    ],
+    SkillKind.maximizingGameFeel => const [
+      'LICENSE',
+      'SKILL.md',
+      'references/technique-catalog.md',
+    ],
+    SkillKind.designingMiniGames => const [
+      'LICENSE',
+      'SKILL.md',
+      'references/mini-game-design-guide.md',
+    ],
+    SkillKind.arcadifyingMiniGames => const [
+      'LICENSE',
+      'SKILL.md',
+      'references/arcade-system-details.md',
+    ],
+    SkillKind.auditingGameScreenReadability => const [
+      'LICENSE',
+      'SKILL.md',
+      'references/frame-manifest.md',
+      'references/moments.md',
+      'scripts/check-screen-frames.mjs',
+    ],
+    SkillKind.directingGameVisuals => const [
+      'LICENSE',
+      'SKILL.md',
+      'references/visual-design-guide.md',
+    ],
+    SkillKind.evaluatingGameplayBalance => const [
+      'LICENSE',
+      'SKILL.md',
+      'references/balance-patterns.md',
+      'references/godot-implementation-notes.md',
+      'references/improvement-analysis.md',
+      'references/log-contract.md',
+      'references/simulation-harness.md',
+    ],
+    SkillKind.gatingIntentLegibility => const [
+      'LICENSE',
+      'SKILL.md',
+      'references/capture-capability.md',
+      'references/failure-modes.md',
+      'references/judging-and-controls.md',
+      'references/scope-and-limits.md',
+      'references/tracks-and-sampling.md',
+    ],
   };
 }

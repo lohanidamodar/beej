@@ -1,0 +1,97 @@
+import 'package:flame_test/flame_test.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:{{name}}/game/games/catcher/catcher_game.dart';
+import 'package:{{name}}/game/kit/difficulty.dart';
+import 'package:{{name}}/game/kit/feedback.dart';
+import 'package:{{name}}/game/kit/hint_hand.dart';
+import 'package:{{name}}/game/kit/input.dart';
+import 'package:{{name}}/game/kit/round_config.dart';
+import 'package:{{name}}/game/kit/sfx.dart';
+import 'package:{{name}}/game/state/game_prefs.dart';
+
+/// The sample game's view, tested with flame_test: the scene is built, then
+/// stepped by hand, so every assertion is about game time, not wall time.
+CatcherGame _game({
+  bool tapInsteadOfHold = false,
+  Difficulty difficulty = const Difficulty(0.5),
+}) => CatcherGame(
+  RoundConfig(
+    seed: 3,
+    difficulty: difficulty,
+    tapInsteadOfHold: tapInsteadOfHold,
+    feedback: GameFeedback(
+      prefs: const GamePrefs(sound: false, haptics: false),
+      sfx: const SilentSfxPlayer(),
+    ),
+  ),
+);
+
+void main() {
+  testWithGame<CatcherGame>('a key press moves one lane', _game, (game) async {
+    final start = game.model.basketLane;
+    game.onAction(GameAction.left, down: true);
+    game.onAction(GameAction.left, down: false);
+    expect(game.model.basketLane, start - 1);
+  });
+
+  testWithGame<CatcherGame>(
+    'holding a key keeps moving, on game time',
+    _game,
+    (game) async {
+      game.onAction(GameAction.right, down: true);
+      for (var i = 0; i < 30; i++) {
+        game.update(1 / 30);
+      }
+      expect(game.model.basketLane, CatcherModelLanes.last);
+    },
+  );
+
+  testWithGame<CatcherGame>(
+    'with tap instead of hold, a held key moves once',
+    () => _game(tapInsteadOfHold: true),
+    (game) async {
+      final start = game.model.basketLane;
+      game.onAction(GameAction.right, down: true);
+      for (var i = 0; i < 30; i++) {
+        game.update(1 / 30);
+      }
+      expect(game.model.basketLane, start + 1);
+    },
+  );
+
+  testWithGame<CatcherGame>(
+    'nothing moves while paused, or after the round ends',
+    _game,
+    (game) async {
+      final start = game.model.basketLane;
+      game.pauseEngine();
+      game.world.startMove(-1);
+      expect(game.model.basketLane, start);
+      game.resumeEngine();
+      game.endRound();
+      game.world.startMove(-1);
+      expect(game.model.basketLane, start);
+    },
+  );
+
+  testWithGame<CatcherGame>(
+    'a hesitant first round gets the hint hand',
+    () => _game(difficulty: Difficulty.gentlest),
+    (game) async {
+      final hint = game.world.children.whereType<HintHand>().single;
+      // Play on until a drop is waiting in another lane, without touching.
+      for (var i = 0; i < 600 && !hint.showing; i++) {
+        game.update(1 / 60);
+      }
+      expect(hint.showing, isTrue);
+      game.onAction(GameAction.left, down: true);
+      game.update(1 / 60);
+      expect(hint.showing, isFalse);
+    },
+  );
+}
+
+/// The lane numbers, for readable assertions.
+abstract final class CatcherModelLanes {
+  static const int last = 4;
+}

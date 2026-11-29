@@ -1,0 +1,37 @@
+import 'dart:math';
+
+/// Draws from [items] so that nothing repeats until everything has been seen.
+///
+/// Plain `items[random.nextInt(n)]` draws with replacement, and from a small
+/// pool that feels broken: the same shape three times in a row, while
+/// another never appears. A bag deals every item once, in a seeded order,
+/// then reshuffles — never dealing the last item of one pass first in the
+/// next, which would be a repeat across the seam.
+class ShuffleBag<T> {
+  ShuffleBag(Iterable<T> items, this._random) : _items = List.of(items) {
+    if (_items.isEmpty) {
+      throw ArgumentError.value(items, 'items', 'needs at least one');
+    }
+  }
+
+  final List<T> _items;
+  final Random _random;
+  final List<T> _bag = [];
+  T? _last;
+
+  T next() {
+    if (_bag.isEmpty) {
+      _bag
+        ..addAll(_items)
+        ..shuffle(_random);
+      // The end of the list is dealt first; keep the seam from repeating.
+      if (_bag.length > 1 && _bag.last == _last) {
+        final swap = _random.nextInt(_bag.length - 1);
+        final tmp = _bag[swap];
+        _bag[swap] = _bag.last;
+        _bag[_bag.length - 1] = tmp;
+      }
+    }
+    return _last = _bag.removeLast();
+  }
+}

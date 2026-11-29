@@ -1,0 +1,73 @@
+import 'dart:developer' as developer;
+
+import 'package:flame_audio/flame_audio.dart';
+
+import 'sfx.dart' show gameAudioContext;
+
+/// Background music. An interface so tests stay silent.
+///
+/// Started and stopped by `GameAudioScope` as the Music switch changes, so
+/// nothing else in the game needs to think about it.
+abstract interface class MusicPlayer {
+  Future<void> start();
+  Future<void> stop();
+}
+
+class SilentMusicPlayer implements MusicPlayer {
+  const SilentMusicPlayer();
+
+  @override
+  Future<void> start() async {}
+
+  @override
+  Future<void> stop() async {}
+}
+
+/// Loops [track] through flame_audio's [Bgm].
+///
+/// [Bgm.initialize] registers a lifecycle observer, so the music pauses when
+/// the app goes to the background and resumes when it comes back — the
+/// player never hears the game from their pocket.
+class FlameMusicPlayer implements MusicPlayer {
+  FlameMusicPlayer({this.track = defaultTrack, this.volume = 0.35});
+
+  /// Synthesised by `tool/gen_sfx.dart`, like the sound effects.
+  static const defaultTrack = 'assets/audio/music/theme.wav';
+
+  final String track;
+
+  /// Music sits well under the sound effects: it is atmosphere, and every
+  /// effect is information.
+  final double volume;
+
+  bool _initialized = false;
+
+  @override
+  Future<void> start() async {
+    try {
+      if (!_initialized) {
+        await FlameAudio.bgm.initialize(audioContext: gameAudioContext);
+        _initialized = true;
+      }
+      if (!FlameAudio.bgm.isPlaying) {
+        await FlameAudio.bgm.play(track, volume: volume);
+      }
+    } catch (error, stackTrace) {
+      developer.log(
+        'music unavailable',
+        name: 'music',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  @override
+  Future<void> stop() async {
+    try {
+      await FlameAudio.bgm.stop();
+    } catch (error) {
+      developer.log('could not stop music', name: 'music', error: error);
+    }
+  }
+}

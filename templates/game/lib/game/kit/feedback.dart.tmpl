@@ -1,0 +1,94 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart' show HapticFeedback;
+
+import '../state/game_prefs.dart';
+import 'sfx.dart';
+
+/// How strongly an event should be felt.
+///
+/// One vocabulary for the whole game, so the same kind of moment always
+/// feels the same:
+///
+/// | Event | Tier | Shake | Look |
+/// | --- | --- | --- | --- |
+/// | a routine move (a tap, a pick-up) | small | none | a small pop |
+/// | a reward (a catch, a match) | small or medium | **none** | gold glints |
+/// | an impact (a landing, a bump) | medium | small | dust |
+/// | danger (about to lose) | medium | tremble | a red ring |
+/// | a miss | medium | small | a still "no" wiggle |
+/// | a lost life, the end of a round | **large** | large | a burst |
+///
+/// Rewards never shake: shake reads as "something went wrong". Each kind of
+/// failure gets its own sound, so a player can hear *why* without looking.
+enum FeedbackTier { small, medium, large }
+
+/// Sound, haptics, shake and particles, already filtered through the
+/// player's settings.
+///
+/// **Game code never calls `HapticFeedback` or plays a sound directly** — it
+/// goes through here, so the Haptics and Sound switches always hold. A
+/// direct call that bypassed the switch is the bug this exists to prevent,
+/// and `test/game/hygiene_test.dart` fails the build if one appears.
+class GameFeedback {
+  GameFeedback({required this.prefs, required this.sfx});
+
+  /// The effective preferences: the in-app switches, with the device's own
+  /// "remove animations" folded into [GamePrefs.reducedMotion].
+  final GamePrefs prefs;
+  final SfxPlayer sfx;
+
+  void sound(Sfx effect, {double volume = 1}) {
+    if (prefs.sound) sfx.play(effect, volume: volume);
+  }
+
+  void haptic(FeedbackTier tier) {
+    if (!prefs.haptics) return;
+    unawaited(switch (tier) {
+      // Not selectionClick: it is a "clock tick" that many Android phones
+      // ignore, so the small tier would be silent there. Light / medium /
+      // heavy is a ladder every phone plays.
+      FeedbackTier.small => HapticFeedback.lightImpact(),
+      FeedbackTier.medium => HapticFeedback.mediumImpact(),
+      FeedbackTier.large => HapticFeedback.heavyImpact(),
+    });
+  }
+
+  /// Sound and haptic together, the usual case.
+  void fire(Sfx effect, FeedbackTier tier, {double volume = 1}) {
+    sound(effect, volume: volume);
+    haptic(tier);
+  }
+
+  /// Screen-shake strength for [tier]; 0 with reduced motion on.
+  double trauma(FeedbackTier tier) {
+    if (calm) return 0;
+    return switch (tier) {
+      FeedbackTier.small => 0.15,
+      FeedbackTier.medium => 0.35,
+      FeedbackTier.large => 0.8,
+    };
+  }
+
+  /// Reduced motion is on. Decoration keeps still — squash, pop-ins, slides,
+  /// shake — while motion that *means* something stays: a short "no" wiggle,
+  /// an arc showing where a thing went. A still frame must still say what
+  /// the motion said.
+  bool get calm => prefs.reducedMotion;
+
+  /// A squash-and-stretch [amount], or 0 with reduced motion on.
+  double squash(double amount) => calm ? 0 : amount;
+
+  /// Particle count for [tier], cut to a quarter with reduced motion on.
+  ///
+  /// Particles draw from `RoundRandom.effects`, never the rules stream, so
+  /// changing this never changes the round.
+  int particles(FeedbackTier tier) {
+    final base = switch (tier) {
+      FeedbackTier.small => 4,
+      FeedbackTier.medium => 10,
+      FeedbackTier.large => 28,
+    };
+    return calm ? (base / 4).ceil() : base;
+  }
+}

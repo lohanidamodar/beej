@@ -1,0 +1,46 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+{{#picons}}
+import 'package:picons/picons.dart';
+{{/picons}}
+
+import '../../core/theme/tokens.dart';
+import '../../game/state/game_prefs.dart';
+import '../../l10n/app_localizations.dart';
+import 'game_buttons.dart';
+
+/// Sound and Music, one tap each, on the menu and in the pause overlay.
+///
+/// The most-changed settings live where play is, not three screens deep:
+/// a parent silencing a game in a waiting room should not need Settings.
+class AudioToggles extends ConsumerWidget {
+  const AudioToggles({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final prefs = ref.watch(gamePrefsProvider);
+    final controller = ref.read(gamePrefsProvider.notifier);
+    return Wrap(
+      spacing: Spacing.md,
+      runSpacing: Spacing.md,
+      alignment: WrapAlignment.center,
+      children: [
+        RoundButton(
+          icon: {{iconSoundOff}},
+          selectedIcon: {{iconSoundOn}},
+          label: l10n.settingsSound,
+          selected: prefs.sound,
+          onPressed: () => controller.setSound(!prefs.sound),
+        ),
+        RoundButton(
+          icon: {{iconMusicOff}},
+          selectedIcon: {{iconMusicOn}},
+          label: l10n.settingsMusic,
+          selected: prefs.music,
+          onPressed: () => controller.setMusic(!prefs.music),
+        ),
+      ],
+    );
+  }
+}

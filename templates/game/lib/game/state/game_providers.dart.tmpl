@@ -1,0 +1,272 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:developer' as developer;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../core/settings/settings_controller.dart';
+import '../game_entry.dart';
+import '../kit/base_game.dart';
+import '../kit/difficulty.dart';
+import '../kit/music.dart';
+import '../kit/round_config.dart';
+import '../kit/sfx.dart';
+{{#achievements}}
+import '../records/achievements.dart';
+{{/achievements}}
+{{#dailyChallenge}}
+import '../records/daily.dart';
+{{/dailyChallenge}}
+{{#passAndPlay}}
+import '../records/players.dart';
+{{/passAndPlay}}
+import '../records/records.dart';
+import '../records/saved_round.dart';
+
+/// Where the game keeps its records.
+///
+/// Everything is small JSON in the same shared_preferences store the app's
+/// settings use. On Android and iOS that is app-private; on desktop it is
+/// the app's support directory (`%APPDATA%\<org>\<name>` on Windows), never
+/// the user's Documents folder. Anything bigger — replays, downloaded
+/// levels — goes in files under `appDataDirectory()`
+/// (`lib/core/storage/app_data_directory.dart`).
+abstract final class GameStorageKeys {
+  static const records = 'game.records';
+  static const saves = 'game.saves';
+{{#passAndPlay}}
+  static const players = 'game.players';
+{{/passAndPlay}}
+}
+
+/// The one sound player, preloaded on first use. Tests override it with
+/// [SilentSfxPlayer].
+final sfxPlayerProvider = Provider<SfxPlayer>((ref) {
+  final player = FlameSfxPlayer();
+  ref.onDispose(player.dispose);
+  return player;
+});
+
+/// Background music. Tests override it with [SilentMusicPlayer].
+final musicPlayerProvider = Provider<MusicPlayer>((ref) => FlameMusicPlayer());
+
+/// Builds a round. A provider so tests can hand the play screen a tiny
+/// stand-in game and drive the whole flow without playing.
+typedef GameFactory = BaseGame Function(GameEntry entry, RoundConfig config);
+
+final gameFactoryProvider = Provider<GameFactory>(
+  (ref) => (entry, config) => entry.create(config),
+);
+
+/// "Now", injectable so a test can pin the day{{#dailyChallenge}} of the daily challenge{{/dailyChallenge}}.
+final clockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
+
+Map<String, Object?>? _readJson(SharedPreferences preferences, String key) {
+  final raw = preferences.getString(key);
+  if (raw == null) return null;
+  try {
+    final decoded = jsonDecode(raw);
+    return decoded is Map ? decoded.cast<String, Object?>() : null;
+  } catch (error) {
+    // A corrupt store is reset, not fatal: losing records beats a game that
+    // will not open.
+    developer.log('could not read "$key"', name: 'game', error: error);
+    return null;
+  }
+}
+
+Future<void> _writeJson(Ref ref, String key, Object? value) async {
+  try {
+    await ref.read(sharedPreferencesProvider).setString(key, jsonEncode(value));
+  } catch (error, stackTrace) {
+    developer.log(
+      'could not write "$key"',
+      name: 'game',
+      error: error,
+      stackTrace: stackTrace,
+    );
+  }
+}
+
+// --- Records ----------------------------------------------------------------
+
+final recordsProvider =
+    NotifierProvider<RecordsController, Map<String, GameRecords>>(
+      RecordsController.new,
+    );
+
+class RecordsController extends Notifier<Map<String, GameRecords>> {
+  @override
+  Map<String, GameRecords> build() {
+    final json = _readJson(
+      ref.read(sharedPreferencesProvider),
+      GameStorageKeys.records,
+    );
+    return {
+      for (final MapEntry(:key, :value) in (json ?? const {}).entries)
+        if (value is Map) key: GameRecords.fromJson(value.cast()),
+    };
+  }
+
+  GameRecords of(String gameId) => state[gameId] ?? const GameRecords();
+
+  /// The difficulty for [playerId]'s next round of [gameId].
+  Difficulty difficultyFor(
+    String gameId, {
+    String? playerId,
+    PlayerBand band = PlayerBand.older,
+  }) => Difficulty.forRound(
+    band: band,
+    roundsPlayed: of(gameId).roundsFor(playerId),
+  );
+
+  /// Record a finished round and return what it changed.
+  RoundOutcome finishRound(
+    GameEntry entry, {
+    required int score,
+    required RoundMode mode,
+    Map<String, num> facts = const {},
+    String? playerId,
+  }) {
+    final now = ref.read(clockProvider)();
+    var outcome = recordRound(
+      of(entry.id),
+      ScoreEntry(score: score, at: now, mode: mode, playerId: playerId),
+      higherIsBetter: entry.higherIsBetter,
+{{#dailyChallenge}}
+      dayKey: mode == RoundMode.daily ? dayKey(now) : null,
+{{/dailyChallenge}}
+    );
+{{#achievements}}
+    final earned = newlyEarned(
+      RoundFacts(score: score, mode: mode, values: facts),
+      outcome.records,
+    );
+    if (earned.isNotEmpty) {
+      final records = outcome.records;
+      outcome = RoundOutcome(
+        records: GameRecords(
+          plays: records.plays,
+          top: records.top,
+          roundsByPlayer: records.roundsByPlayer,
+          bestByPlayer: records.bestByPlayer,
+{{#dailyChallenge}}
+          dailyBest: records.dailyBest,
+{{/dailyChallenge}}
+          achievements: {...records.achievements, ...earned},
+        ),
+        rank: outcome.rank,
+        newBest: outcome.newBest,
+        previousBest: outcome.previousBest,
+{{#dailyChallenge}}
+        newDailyBest: outcome.newDailyBest,
+{{/dailyChallenge}}
+        earned: earned,
+      );
+    }
+{{/achievements}}
+    state = {...state, entry.id: outcome.records};
+    unawaited(
+      _writeJson(ref, GameStorageKeys.records, {
+        for (final MapEntry(:key, :value) in state.entries)
+          key: value.toJson(),
+      }),
+    );
+    return outcome;
+  }
+}
+
+// --- Continue ---------------------------------------------------------------
+
+final savedRoundsProvider =
+    NotifierProvider<SavedRoundsController, Map<String, SavedRound>>(
+      SavedRoundsController.new,
+    );
+
+class SavedRoundsController extends Notifier<Map<String, SavedRound>> {
+  @override
+  Map<String, SavedRound> build() {
+    final json = _readJson(
+      ref.read(sharedPreferencesProvider),
+      GameStorageKeys.saves,
+    );
+    return {
+      for (final MapEntry(:key, :value) in (json ?? const {}).entries)
+        if (value is Map) key: ?SavedRound.fromJson(value.cast()),
+    };
+  }
+
+  SavedRound? of(String gameId) => state[gameId];
+
+  void save(SavedRound round) {
+    state = {...state, round.gameId: round};
+    _persist();
+  }
+
+  void clear(String gameId) {
+    if (!state.containsKey(gameId)) return;
+    state = {...state}..remove(gameId);
+    _persist();
+  }
+
+  void _persist() => unawaited(
+    _writeJson(ref, GameStorageKeys.saves, {
+      for (final MapEntry(:key, :value) in state.entries) key: value.toJson(),
+    }),
+  );
+}
+{{#passAndPlay}}
+
+// --- Players ----------------------------------------------------------------
+
+final playersProvider = NotifierProvider<PlayersController, List<Player>>(
+  PlayersController.new,
+);
+
+class PlayersController extends Notifier<List<Player>> {
+  @override
+  List<Player> build() {
+    final json = _readJson(
+      ref.read(sharedPreferencesProvider),
+      GameStorageKeys.players,
+    );
+    return [
+      for (final entry in (json?['players'] as List?) ?? const [])
+        if (entry is Map) ?Player.fromJson(entry.cast()),
+    ];
+  }
+
+  Player add({
+    required String name,
+    required int avatarIndex,
+    PlayerBand band = PlayerBand.older,
+  }) {
+    final player = Player(
+      id: 'p${ref.read(clockProvider)().microsecondsSinceEpoch}',
+      name: name,
+      avatarIndex: avatarIndex,
+      band: band,
+    );
+    state = [...state, player];
+    _persist();
+    return player;
+  }
+
+  void update(Player player) {
+    state = [for (final p in state) p.id == player.id ? player : p];
+    _persist();
+  }
+
+  void remove(String id) {
+    state = [for (final p in state) if (p.id != id) p];
+    _persist();
+  }
+
+  void _persist() => unawaited(
+    _writeJson(ref, GameStorageKeys.players, {
+      'players': [for (final p in state) p.toJson()],
+    }),
+  );
+}
+{{/passAndPlay}}

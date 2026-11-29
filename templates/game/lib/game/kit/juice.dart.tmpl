@@ -1,0 +1,243 @@
+import 'dart:math';
+import 'dart:ui';
+
+import 'package:flame/camera.dart';
+import 'package:flame/components.dart';
+import 'package:flame/effects.dart';
+import 'package:flutter/animation.dart' show Curves;
+import 'package:flutter/painting.dart' show TextStyle;
+
+import 'palette.dart';
+
+/// Trauma-based screen shake.
+///
+/// Lives on the viewfinder and writes its position as [base] plus a decaying
+/// offset made of summed sines — smooth, never a per-frame random buzz. Only
+/// the camera moves, so collisions and rules never see the shake.
+class Shaker extends Component with ParentIsA<Viewfinder> {
+  /// [bleed] is the game's margin around the play area; the camera sits
+  /// that far up and left, so the play area stays centred.
+  Shaker([Vector2? bleed]) : bleed = bleed ?? Vector2.zero();
+
+  final Vector2 bleed;
+
+  /// Where the camera rests. A game that scrolls moves this.
+  final Vector2 base = Vector2.zero();
+
+  double _trauma = 0;
+  double _t = 0;
+
+  static const double decay = 1.6;
+  static const double maxOffset = 10;
+
+  double get trauma => _trauma;
+
+  void addTrauma(double amount) {
+    _trauma = (_trauma + amount).clamp(0, 1).toDouble();
+  }
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    var ox = 0.0;
+    var oy = 0.0;
+    if (_trauma > 0) {
+      _trauma = max(0, _trauma - decay * dt);
+      _t += dt * 30;
+      final strength = _trauma * _trauma * maxOffset;
+      ox = strength * sin(_t * 1.7);
+      oy = strength * sin(_t * 2.3);
+    }
+    parent.position.setValues(base.x - bleed.x + ox, base.y - bleed.y + oy);
+  }
+}
+
+/// A one-shot burst of particles: round puffs for an impact, or, with
+/// [glint], four-pointed twinkling stars for a reward — shaped so "good"
+/// reads on a small screen without colour.
+///
+/// Draws from arrays it owns and mutates: nothing is allocated per frame.
+/// Pass `RoundRandom.effects`, never the rules stream.
+class Burst extends PositionComponent {
+  Burst({
+    required Vector2 position,
+    required int count,
+    required List<Color> colors,
+    required Random random,
+    this.speed = 160,
+    this.gravity = 260,
+    this.life = 0.7,
+    double? radius,
+    this.glint = false,
+  }) : radius = radius ?? (glint ? 8 : 4),
+       _spin = List.generate(count, (_) => random.nextDouble() * pi),
+       _x = List.filled(count, 0),
+       _y = List.filled(count, 0),
+       _vx = List.filled(count, 0),
+       _vy = List.filled(count, 0),
+       _paints = [
+         for (var i = 0; i < count; i++)
+           Paint()..color = colors[i % colors.length],
+       ],
+       super(position: position, priority: 100) {
+    for (var i = 0; i < count; i++) {
+      final angle = random.nextDouble() * pi * 2;
+      final v = speed * (0.5 + random.nextDouble() * 0.7);
+      _vx[i] = cos(angle) * v;
+      _vy[i] = sin(angle) * v - speed * 0.4;
+    }
+  }
+
+  final double speed;
+  final double gravity;
+  final double life;
+  final double radius;
+  final bool glint;
+  final List<double> _spin;
+
+  /// A unit four-pointed star, shared by every glint.
+  static final Path _star = () {
+    final p = Path();
+    for (var i = 0; i < 8; i++) {
+      final a = i * pi / 4;
+      final r = i.isEven ? 1.0 : 0.32;
+      final x = cos(a) * r;
+      final y = sin(a) * r;
+      i == 0 ? p.moveTo(x, y) : p.lineTo(x, y);
+    }
+    return p..close();
+  }();
+
+  final List<double> _x;
+  final List<double> _y;
+  final List<double> _vx;
+  final List<double> _vy;
+  final List<Paint> _paints;
+  double _age = 0;
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    _age += dt;
+    if (_age >= life) {
+      removeFromParent();
+      return;
+    }
+    for (var i = 0; i < _x.length; i++) {
+      _vy[i] += gravity * dt;
+      _x[i] += _vx[i] * dt;
+      _y[i] += _vy[i] * dt;
+    }
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final fade = 1 - _age / life;
+    final r = radius * (0.4 + 0.6 * fade);
+    if (!glint) {
+      for (var i = 0; i < _x.length; i++) {
+        canvas.drawCircle(Offset(_x[i], _y[i]), r, _paints[i]);
+      }
+      return;
+    }
+    for (var i = 0; i < _x.length; i++) {
+      final twinkle = 0.75 + 0.25 * sin(_age * 18 + _spin[i] * 4);
+      canvas.save();
+      canvas.translate(_x[i], _y[i]);
+      canvas.rotate(_spin[i] + _age * 3);
+      canvas.scale(r * twinkle);
+      canvas.drawPath(_star, _paints[i]);
+      canvas.restore();
+    }
+  }
+}
+
+/// A number that pops up, eases out and fades: "+2" over a catch.
+class FloatingText extends PositionComponent {
+  FloatingText({
+    required this.text,
+    required Vector2 position,
+    Color color = GamePalette.text,
+    double fontSize = 30,
+  }) : _renderer = TextPaint(
+         style: TextStyle(
+           fontFamily: GamePalette.hudFont,
+           fontSize: fontSize,
+           fontWeight: FontWeight.w800,
+           color: color,
+           shadows: const [Shadow(color: GamePalette.ink, blurRadius: 4)],
+         ),
+       ),
+       super(position: position, anchor: Anchor.center, priority: 110);
+
+  final TextPaint _renderer;
+  final String text;
+  double _age = 0;
+  double _risen = 0;
+
+  static const double life = 0.9;
+  static const double rise = 46;
+
+  /// The last part of [life] spent fading, so the number leaves softly
+  /// rather than blinking off.
+  static const double fade = 0.3;
+
+  final Paint _layer = Paint();
+
+  double get progress => (_age / life).clamp(0.0, 1.0);
+
+  double get opacity {
+    final p = progress;
+    final fadeFrom = 1 - fade;
+    return p <= fadeFrom ? 1 : 1 - (p - fadeFrom) / fade;
+  }
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    _age += dt;
+    // Ease out: it jumps up and settles, rather than drifting at one speed.
+    final risen = rise * Curves.easeOutCubic.transform(progress);
+    position.y -= risen - _risen;
+    _risen = risen;
+    if (_age >= life) removeFromParent();
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final a = opacity;
+    if (a <= 0) return;
+    if (a >= 1) {
+      _renderer.render(canvas, text, Vector2.zero(), anchor: Anchor.center);
+      return;
+    }
+    _layer.color = Color.fromRGBO(0, 0, 0, a);
+    canvas.saveLayer(null, _layer);
+    _renderer.render(canvas, text, Vector2.zero(), anchor: Anchor.center);
+    canvas.restore();
+  }
+}
+
+/// Squash, stretch and settle: the pop on a catch or a landing. Removes any
+/// pop still running on [target] first, so two never fight, and always ends
+/// exactly at rest — an effect that lands a hair off 1.0 drifts over time.
+///
+/// An [amount] of 0 — what `GameFeedback.squash` gives with reduced motion
+/// on — only settles [target] back at rest.
+void pop(PositionComponent target, {double amount = 0.25, double time = 0.22}) {
+  for (final effect in target.children.whereType<ScaleEffect>().toList()) {
+    effect.removeFromParent();
+  }
+  if (amount == 0) {
+    target.scale.setValues(1, 1);
+    return;
+  }
+  target.scale.setValues(1 + amount, 1 - amount);
+  target.add(
+    ScaleEffect.to(
+      Vector2.all(1),
+      EffectController(duration: time, curve: Curves.easeOutBack),
+      onComplete: () => target.scale.setValues(1, 1),
+    ),
+  );
+}

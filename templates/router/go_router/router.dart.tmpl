@@ -2,13 +2,29 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+{{^game}}
 {{#tabs}}
 import '../../features/{{id}}/{{id}}_screen.dart';
 {{/tabs}}
+{{/game}}
 import '../../features/settings/about_screen.dart';
 import '../../features/settings/diagnostics_screen.dart';
+{{#game}}
+import '../../features/home/home_screen.dart';
+{{#collection}}
+import '../../features/menu/game_menu.dart';
+{{/collection}}
+import '../../features/play/play_screen.dart';
+{{#passAndPlay}}
+import '../../features/players/players_screen.dart';
+{{/passAndPlay}}
+import '../../features/scores/scores_screen.dart';
+import '../../features/settings/settings_page.dart';
+{{/game}}
+{{^game}}
 import '../../features/settings/settings_screen.dart';
 import '../../features/shell/app_shell.dart';
+{{/game}}
 {{#appwrite}}
 import '../../features/auth/auth_controller.dart';
 import '../../features/auth/sign_in_screen.dart';
@@ -60,6 +76,50 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: Routes.signIn, builder: (_, _) => const SignInScreen()),
       GoRoute(path: Routes.signUp, builder: (_, _) => const SignUpScreen()),
 {{/appwrite}}
+{{#game}}
+      // No shell and no tab bar: a game opens onto its own menu, and every
+      // other screen is pushed over it.
+      GoRoute(path: Routes.home, builder: (_, _) => const HomeScreen()),
+{{#collection}}
+      GoRoute(
+        path: Routes.gameMenuPattern,
+        builder: (_, state) =>
+            GameMenuScreen(gameId: state.pathParameters['id']!),
+      ),
+{{/collection}}
+      GoRoute(
+        path: Routes.playPattern,
+        builder: (_, state) => PlayScreen(
+          gameId: state.pathParameters['id']!,
+          start:
+              PlayStart.values.asNameMap()[state.uri.queryParameters['start']] ??
+              PlayStart.fresh,
+        ),
+      ),
+      GoRoute(
+        path: Routes.scoresPattern,
+        builder: (_, state) =>
+            ScoresScreen(gameId: state.pathParameters['id']!),
+      ),
+{{#passAndPlay}}
+      GoRoute(
+        path: Routes.players,
+        builder: (_, _) => const PlayersScreen(),
+      ),
+{{/passAndPlay}}
+      GoRoute(
+        path: Routes.settings,
+        builder: (_, _) => const SettingsPage(),
+        routes: [
+          GoRoute(path: 'about', builder: (_, _) => const AboutScreen()),
+          GoRoute(
+            path: 'diagnostics',
+            builder: (_, _) => const DiagnosticsScreen(),
+          ),
+        ],
+      ),
+{{/game}}
+{{^game}}
       StatefulShellRoute.indexedStack(
         builder: (_, _, shell) => AppShell(navigationShell: shell),
         branches: [
@@ -98,6 +158,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
         ],
       ),
+{{/game}}
     ],
   );
 });

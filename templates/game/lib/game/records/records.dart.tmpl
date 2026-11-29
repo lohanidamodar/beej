@@ -1,0 +1,224 @@
+import '../kit/round_config.dart';
+
+/// One finished round on the local leaderboard.
+class ScoreEntry {
+  const ScoreEntry({
+    required this.score,
+    required this.at,
+    required this.mode,
+    this.playerId,
+  });
+
+  final int score;
+  final DateTime at;
+  final RoundMode mode;
+
+  /// Who played it{{#passAndPlay}}: a Pass & Play player's id{{/passAndPlay}}. Null for the one local player.
+  final String? playerId;
+
+  Map<String, Object?> toJson() => {
+    'score': score,
+    'at': at.toIso8601String(),
+    'mode': mode.name,
+    if (playerId != null) 'player': playerId,
+  };
+
+  static ScoreEntry fromJson(Map<String, Object?> json) => ScoreEntry(
+    score: (json['score'] as num? ?? 0).toInt(),
+    at: DateTime.tryParse(json['at'] as String? ?? '') ?? DateTime(2000),
+    mode: RoundMode.values.asNameMap()[json['mode']] ?? RoundMode.normal,
+    playerId: json['player'] as String?,
+  );
+}
+
+/// Everything kept about one game on this device.
+class GameRecords {
+  const GameRecords({
+    this.plays = 0,
+    this.top = const [],
+    this.roundsByPlayer = const {},
+    this.bestByPlayer = const {},
+{{#dailyChallenge}}
+    this.dailyBest = const {},
+{{/dailyChallenge}}
+{{#achievements}}
+    this.achievements = const {},
+{{/achievements}}
+  });
+
+  /// How many leaderboard entries are kept.
+  static const int topSize = 10;
+
+  /// Rounds finished, ever.
+  final int plays;
+
+  /// The local leaderboard: the best [topSize] rounds, best first.
+  final List<ScoreEntry> top;
+
+  /// Rounds finished per player (key `''` for the one local player). Drives
+  /// the difficulty of each player's next round.
+  final Map<String, int> roundsByPlayer;
+
+  /// Each player's best score.
+  final Map<String, int> bestByPlayer;
+{{#dailyChallenge}}
+
+  /// The best daily-challenge score for each day, keyed `yyyy-mm-dd`.
+  final Map<String, int> dailyBest;
+{{/dailyChallenge}}
+{{#achievements}}
+
+  /// Ids of achievements earned.
+  final Set<String> achievements;
+{{/achievements}}
+
+  int? get best => top.isEmpty ? null : top.first.score;
+
+  int roundsFor(String? playerId) => roundsByPlayer[playerId ?? ''] ?? 0;
+
+  Map<String, Object?> toJson() => {
+    'plays': plays,
+    'top': [for (final entry in top) entry.toJson()],
+    'rounds': roundsByPlayer,
+    'bestByPlayer': bestByPlayer,
+{{#dailyChallenge}}
+    'daily': dailyBest,
+{{/dailyChallenge}}
+{{#achievements}}
+    'achievements': achievements.toList()..sort(),
+{{/achievements}}
+  };
+
+  static GameRecords fromJson(Map<String, Object?> json) => GameRecords(
+    plays: (json['plays'] as num? ?? 0).toInt(),
+    top: [
+      for (final entry in (json['top'] as List?) ?? const [])
+        ScoreEntry.fromJson((entry as Map).cast<String, Object?>()),
+    ],
+    roundsByPlayer: _intMap(json['rounds']),
+    bestByPlayer: _intMap(json['bestByPlayer']),
+{{#dailyChallenge}}
+    dailyBest: _intMap(json['daily']),
+{{/dailyChallenge}}
+{{#achievements}}
+    achievements: {
+      for (final id in (json['achievements'] as List?) ?? const []) '$id',
+    },
+{{/achievements}}
+  );
+
+  static Map<String, int> _intMap(Object? json) => {
+    if (json is Map)
+      for (final MapEntry(:key, :value) in json.entries)
+        if (value is num) '$key': value.toInt(),
+  };
+}
+
+/// What finishing a round changed, for the results screen.
+class RoundOutcome {
+  const RoundOutcome({
+    required this.records,
+    required this.rank,
+    required this.newBest,
+    this.previousBest,
+{{#dailyChallenge}}
+    this.newDailyBest = false,
+{{/dailyChallenge}}
+{{#achievements}}
+    this.earned = const [],
+{{/achievements}}
+  });
+
+  final GameRecords records;
+
+  /// 1-based place on the leaderboard, or null when it did not make it.
+  final int? rank;
+
+  /// A new best for this game (or, in Pass & Play, for this player).
+  final bool newBest;
+  final int? previousBest;
+{{#dailyChallenge}}
+  final bool newDailyBest;
+{{/dailyChallenge}}
+{{#achievements}}
+
+  /// Achievement ids earned by this round, in the order they were checked.
+  final List<String> earned;
+{{/achievements}}
+}
+
+/// Record a finished round in [records].
+///
+/// Pure: returns the new records and what changed, and never touches
+/// storage, so ordering, ties and the top-[GameRecords.topSize] cut are
+/// tested without a device.
+///
+/// Ties keep the earlier round above the later one: whoever got there first
+/// keeps the place.
+RoundOutcome recordRound(
+  GameRecords records,
+  ScoreEntry entry, {
+  required bool higherIsBetter,
+{{#dailyChallenge}}
+  String? dayKey,
+{{/dailyChallenge}}
+}) {
+  bool beats(int a, int b) => higherIsBetter ? a > b : a < b;
+
+  // The new entry goes after every entry it does not beat.
+  var index = 0;
+  while (index < records.top.length &&
+      !beats(entry.score, records.top[index].score)) {
+    index++;
+  }
+  final top = [...records.top]..insert(index, entry);
+  final kept = top.take(GameRecords.topSize).toList(growable: false);
+  final rank = index < GameRecords.topSize ? index + 1 : null;
+
+  final player = entry.playerId ?? '';
+  final previousBest = records.bestByPlayer[player];
+  final newBest =
+      entry.score > 0 &&
+      (previousBest == null || beats(entry.score, previousBest));
+{{#dailyChallenge}}
+
+  final daily = {...records.dailyBest};
+  var newDailyBest = false;
+  if (dayKey != null) {
+    final before = daily[dayKey];
+    if (before == null || beats(entry.score, before)) {
+      daily[dayKey] = entry.score;
+      newDailyBest = entry.score > 0;
+    }
+  }
+{{/dailyChallenge}}
+
+  final next = GameRecords(
+    plays: records.plays + 1,
+    top: kept,
+    roundsByPlayer: {
+      ...records.roundsByPlayer,
+      player: records.roundsFor(entry.playerId) + 1,
+    },
+    bestByPlayer: {
+      ...records.bestByPlayer,
+      if (newBest) player: entry.score,
+    },
+{{#dailyChallenge}}
+    dailyBest: daily,
+{{/dailyChallenge}}
+{{#achievements}}
+    achievements: records.achievements,
+{{/achievements}}
+  );
+
+  return RoundOutcome(
+    records: next,
+    rank: rank,
+    newBest: newBest,
+    previousBest: previousBest,
+{{#dailyChallenge}}
+    newDailyBest: newDailyBest,
+{{/dailyChallenge}}
+  );
+}

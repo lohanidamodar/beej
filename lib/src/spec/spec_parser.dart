@@ -21,6 +21,8 @@ class SpecParseException implements Exception {
 /// effect and they cannot tell why.
 const _knownTopLevelKeys = {
   'name',
+  'kind',
+  'game',
   'displayName',
   'description',
   'org',
@@ -39,6 +41,12 @@ const _knownTopLevelKeys = {
   'signing',
 };
 
+const _knownGameKeys = {
+  'collection',
+  'passAndPlay',
+  'dailyChallenge',
+  'achievements',
+};
 const _knownBackendKeys = {'kind', 'endpoint', 'projectId', 'databaseId'};
 const _knownNavKeys = {'style', 'tabs'};
 const _knownFeatureKeys = {
@@ -81,6 +89,10 @@ SpecInput parseSpecYaml(String yamlText, {String source = 'spec'}) {
   final backendMap = _mapOrNull(doc['backend'], 'backend', source);
   if (backendMap != null) {
     _rejectUnknownKeys(backendMap, _knownBackendKeys, source, 'backend.');
+  }
+  final gameMap = _mapOrNull(doc['game'], 'game', source);
+  if (gameMap != null) {
+    _rejectUnknownKeys(gameMap, _knownGameKeys, source, 'game.');
   }
   final navMap = _mapOrNull(doc['nav'], 'nav', source);
   if (navMap != null) {
@@ -137,6 +149,32 @@ SpecInput parseSpecYaml(String yamlText, {String source = 'spec'}) {
 
   return SpecInput(
     name: _stringOrNull(doc['name'], 'name', source),
+    kind: _enumValue(
+      TargetPlatformParsers.kinds,
+      _stringOrNull(doc['kind'], 'kind', source),
+      'kind',
+      source,
+    ),
+    collection: _boolOrNull(
+      gameMap?['collection'],
+      'game.collection',
+      source,
+    ),
+    passAndPlay: _boolOrNull(
+      gameMap?['passAndPlay'],
+      'game.passAndPlay',
+      source,
+    ),
+    dailyChallenge: _boolOrNull(
+      gameMap?['dailyChallenge'],
+      'game.dailyChallenge',
+      source,
+    ),
+    achievements: _boolOrNull(
+      gameMap?['achievements'],
+      'game.achievements',
+      source,
+    ),
     displayName: _stringOrNull(doc['displayName'], 'displayName', source),
     description: _stringOrNull(doc['description'], 'description', source),
     org: _stringOrNull(doc['org'], 'org', source),
@@ -257,6 +295,7 @@ SpecInput parseSpecYaml(String yamlText, {String source = 'spec'}) {
 /// The enum wire-name tables, shared by the YAML parser and the flag parser so
 /// `--router=go_router` and `router: go_router` accept exactly the same set.
 abstract final class TargetPlatformParsers {
+  static final kinds = {for (final v in AppKind.values) v.wire: v};
   static final platforms = {for (final v in TargetPlatform.values) v.wire: v};
   static final backends = {for (final v in Backend.values) v.wire: v};
   static final routers = {for (final v in RouterKind.values) v.wire: v};

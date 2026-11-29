@@ -1,0 +1,41 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../l10n/app_localizations.dart';
+import 'kit/base_game.dart';
+import 'kit/round_config.dart';
+
+/// One game, as the rest of the app sees it: how to name it, picture it and
+/// build a round of it.
+///
+/// Everything outside `lib/game/games/` — the menu, records, results,
+/// {{#collection}}the picker, {{/collection}}the stage — works from entries, never from a concrete game
+/// class. Adding a game is one folder and one line in `registry.dart`.
+class GameEntry {
+  const GameEntry({
+    required this.id,
+    required this.title,
+    required this.icon,
+    required this.color,
+    required this.create,
+    this.higherIsBetter = true,
+  });
+
+  /// Stable, snake_case. Records and saved rounds are keyed by it, so never
+  /// rename one that has shipped.
+  final String id;
+
+  /// The game's name, localized.
+  final String Function(AppLocalizations l10n) title;
+
+  /// What the menu{{#collection}} and the picker{{/collection}} show. A picture first: players who
+  /// cannot read yet still tell games apart by picture and colour.
+  final IconData icon;
+  final Color color;
+
+  /// A fresh round. A new game object every round: Flame games are not meant
+  /// to be restarted in place, and a fresh one guarantees every round starts
+  /// from exactly its seeded state.
+  final BaseGame Function(RoundConfig config) create;
+
+  final bool higherIsBetter;
+}

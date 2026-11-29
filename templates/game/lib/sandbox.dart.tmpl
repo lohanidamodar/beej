@@ -1,0 +1,45 @@
+// A debug entry point: straight into one game, at a chosen difficulty, with
+// no menu, no records and no saved state.
+//
+//   flutter run -t lib/sandbox.dart --dart-define=GAME=catcher
+//   flutter run -t lib/sandbox.dart --dart-define=LEVEL=0.9 --dart-define=SEED=7
+//
+// For tuning and for reproducing a report: the same seed and level always
+// give the same round. lib/main.dart never imports this file, so a release
+// build carries none of it.
+
+import 'package:flame/game.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'game/kit/difficulty.dart';
+import 'game/kit/feedback.dart';
+import 'game/kit/round_config.dart';
+import 'game/kit/sfx.dart';
+import 'game/registry.dart';
+import 'game/state/game_prefs.dart';
+
+void main() {
+  const id = String.fromEnvironment('GAME');
+  final level =
+      double.tryParse(const String.fromEnvironment('LEVEL')) ?? 0.5;
+  const seed = int.fromEnvironment('SEED', defaultValue: 1);
+  const silent = bool.fromEnvironment('SILENT');
+
+  final entry = gameById(id) ?? gameEntries.first;
+  final sfx = silent ? const SilentSfxPlayer() : FlameSfxPlayer();
+  final game = entry.create(
+    RoundConfig(
+      seed: seed,
+      difficulty: Difficulty(level),
+      feedback: GameFeedback(prefs: const GamePrefs(), sfx: sfx),
+    ),
+  );
+  WidgetsFlutterBinding.ensureInitialized();
+  sfx.preload();
+  runApp(
+    MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(body: GameWidget(game: game)),
+    ),
+  );
+}

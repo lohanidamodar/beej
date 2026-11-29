@@ -179,6 +179,34 @@ final matrix = <MatrixCase>[
         'onboarding with only the marker-file store, on the Navigator '
         'with an inline drawer, and the drawer’s desktop focus order',
   ),
+  MatrixCase(
+    'game',
+    const SpecInput(name: 'game_app', kind: AppKind.game),
+    why:
+        'exactly what `beej create <name> --kind game --yes` produces: one '
+        'game, go_router, every platform (web and the desktop window '
+        'patches), daily challenge and achievements on',
+  ),
+  MatrixCase(
+    'game_collection',
+    const SpecInput(
+      name: 'game_collection_app',
+      kind: AppKind.game,
+      collection: true,
+      passAndPlay: true,
+      dailyChallenge: false,
+      achievements: false,
+      router: RouterKind.navigator,
+      platforms: {TargetPlatform.android, TargetPlatform.windows},
+      icons: IconSet.material,
+      locales: ['en', 'ne'],
+    ),
+    // Every game switch flipped from `game`, so each brick is seen both on
+    // and off across the two cases.
+    why:
+        'the picker, a second game, Pass & Play, the Navigator routes, '
+        'Material icons and Nepali, with daily and achievements off',
+  ),
 ];
 
 Future<void> main(List<String> arguments) async {

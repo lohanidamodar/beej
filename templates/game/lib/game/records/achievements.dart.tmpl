@@ -1,0 +1,89 @@
+import 'package:material_ui/material_ui.dart';
+{{#picons}}
+import 'package:picons/picons.dart';
+{{/picons}}
+
+import '../../l10n/app_localizations.dart';
+import '../kit/round_config.dart';
+import 'records.dart';
+
+/// What one finished round did, for achievements.
+class RoundFacts {
+  const RoundFacts({
+    required this.score,
+    required this.mode,
+    this.values = const {},
+  });
+
+  final int score;
+  final RoundMode mode;
+
+  /// The game's own counts, from `BaseGame.facts`.
+  final Map<String, num> values;
+
+  num of(String key) => values[key] ?? 0;
+}
+
+/// One achievement: a picture, a name, and when it is earned.
+///
+/// Keep them about play, never about time spent or rounds bought: an
+/// achievement that rewards grinding teaches grinding.
+class Achievement {
+  const Achievement({
+    required this.id,
+    required this.icon,
+    required this.title,
+    required this.description,
+    required this.earned,
+  });
+
+  /// Stable: earned ids are stored, so never rename one that has shipped.
+  final String id;
+  final IconData icon;
+  final String Function(AppLocalizations l10n) title;
+  final String Function(AppLocalizations l10n) description;
+
+  /// Whether [facts] — or the records after the round — earn it.
+  final bool Function(RoundFacts facts, GameRecords after) earned;
+}
+
+/// Every achievement, in display order. Add yours here.
+final List<Achievement> achievements = [
+  Achievement(
+    id: 'first_round',
+    icon: {{iconAchievementFirst}},
+    title: (l10n) => l10n.achievementFirstTitle,
+    description: (l10n) => l10n.achievementFirstBody,
+    earned: (facts, after) => after.plays >= 1,
+  ),
+  Achievement(
+    id: 'on_fire',
+    icon: {{iconAchievementHeat}},
+    title: (l10n) => l10n.achievementHeatTitle,
+    description: (l10n) => l10n.achievementHeatBody,
+    earned: (facts, after) => facts.of('bestHeat') >= 3,
+  ),
+  Achievement(
+    id: 'score_25',
+    icon: {{iconAchievementScore}},
+    title: (l10n) => l10n.achievementScoreTitle,
+    description: (l10n) => l10n.achievementScoreBody,
+    earned: (facts, after) => facts.score >= 25,
+  ),
+  Achievement(
+    id: 'ten_rounds',
+    icon: {{iconAchievementRounds}},
+    title: (l10n) => l10n.achievementRoundsTitle,
+    description: (l10n) => l10n.achievementRoundsBody,
+    earned: (facts, after) => after.plays >= 10,
+  ),
+];
+
+/// The ids [facts] newly earns, given [after] — records already updated
+/// for this round. Pure, so it is tested without a device.
+List<String> newlyEarned(RoundFacts facts, GameRecords after) => [
+  for (final achievement in achievements)
+    if (!after.achievements.contains(achievement.id) &&
+        achievement.earned(facts, after))
+      achievement.id,
+];

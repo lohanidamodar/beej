@@ -9,6 +9,9 @@ import '../l10n/app_localizations.dart';
 {{#onboarding}}
 import '../features/onboarding/onboarding_gate.dart';
 {{/onboarding}}
+{{#game}}
+import '../game/state/game_audio_scope.dart';
+{{/game}}
 {{#inAppUpdate}}
 import 'update/update_listener.dart';
 {{/inAppUpdate}}
@@ -58,7 +61,13 @@ class {{pascalName}}App extends ConsumerWidget {
           child: OnboardingGate(child: child!),
 {{/onboarding}}
 {{^onboarding}}
+{{#game}}
+          // Music follows the Music switch wherever it is flipped.
+          child: GameAudioScope(child: child!),
+{{/game}}
+{{^game}}
           child: child!,
+{{/game}}
 {{/onboarding}}
         );
 {{#inAppUpdate}}

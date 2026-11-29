@@ -48,6 +48,14 @@ Map<String, dynamic> buildContext(AppSpec spec) {
     // fastlane Appfile, the Matchfile, the Xcode patch — needs this one.
     'appleBundleId': spec.appleBundleId,
 
+    // --- Kind ---
+    'game': spec.isGame,
+    'app': !spec.isGame,
+    'collection': spec.isGame && spec.game.collection,
+    'passAndPlay': spec.isGame && spec.game.passAndPlay,
+    'dailyChallenge': spec.isGame && spec.game.dailyChallenge,
+    'achievements': spec.isGame && spec.game.achievements,
+
     // --- Platforms ---
     'android': spec.hasAndroid,
     'ios': spec.hasIos,
@@ -98,7 +106,7 @@ Map<String, dynamic> buildContext(AppSpec spec) {
 
     'sqflite': spec.usesSqflite,
     // Whether lib/core/storage/app_data_directory.dart is generated.
-    'hasAppData': spec.usesSqflite || spec.features.onboarding,
+    'hasAppData': spec.hasAppData,
     'hasDatabase': spec.database != DatabaseKind.none,
 
     'picons': spec.usesPicons,
@@ -114,7 +122,7 @@ Map<String, dynamic> buildContext(AppSpec spec) {
     'nepaliDates': spec.features.nepaliDates,
     'review': spec.features.review,
     'devSuffix': spec.features.devSuffix,
-    'onboarding': spec.features.onboarding,
+    'onboarding': spec.hasOnboarding,
     'devIdSuffix': devIdSuffix,
     // The launcher label for builds that are not the store build. The
     // unsuffixed one is `appName`.
@@ -230,6 +238,106 @@ Map<String, dynamic> buildContext(AppSpec spec) {
       picons: 'signOut',
       material: 'logout_outlined',
     ),
+
+    // --- Game chrome ---
+    'iconPlay': _chrome(spec, picons: 'play', material: 'play_arrow_rounded'),
+    'iconRestart': _chrome(
+      spec,
+      picons: 'arrowCounterClockwise',
+      material: 'replay',
+    ),
+    'iconPause': _chrome(spec, picons: 'pause', material: 'pause_rounded'),
+    'iconHome': _chrome(spec, picons: 'house', material: 'home_outlined'),
+    'iconExit': _chrome(spec, picons: 'signOut', material: 'exit_to_app'),
+    'iconScores': _chrome(
+      spec,
+      picons: 'trophy',
+      material: 'emoji_events_outlined',
+    ),
+    'iconScore': _chrome(spec, picons: 'star', material: 'star_rounded'),
+    'iconBest': _chrome(
+      spec,
+      picons: 'crown',
+      material: 'workspace_premium_outlined',
+    ),
+    'iconTimer': _chrome(spec, picons: 'timer', material: 'timer_outlined'),
+    'iconHurry': _chrome(spec, picons: 'lightning', material: 'bolt'),
+    'iconDaily': _chrome(
+      spec,
+      picons: 'calendarStar',
+      material: 'event_available_outlined',
+    ),
+    'iconPlayers': _chrome(spec, picons: 'users', material: 'group_outlined'),
+    'iconAddPlayer': _chrome(
+      spec,
+      picons: 'userPlus',
+      material: 'person_add_alt',
+    ),
+    'iconRemove': _chrome(spec, picons: 'trash', material: 'delete_outline'),
+    'iconLocked': _chrome(spec, picons: 'lockSimple', material: 'lock_outline'),
+    'iconSoundOn': _chrome(
+      spec,
+      picons: 'speakerHigh',
+      material: 'volume_up_outlined',
+    ),
+    'iconSoundOff': _chrome(
+      spec,
+      picons: 'speakerSlash',
+      material: 'volume_off_outlined',
+    ),
+    // Phosphor has no music-off glyph; the toggle's own state carries it.
+    'iconMusicOn': _chrome(
+      spec,
+      picons: 'musicNotes',
+      material: 'music_note_outlined',
+    ),
+    'iconMusicOff': _chrome(
+      spec,
+      picons: 'musicNotes',
+      material: 'music_off_outlined',
+    ),
+    'iconHaptics': _chrome(spec, picons: 'vibrate', material: 'vibration'),
+    'iconReducedMotion': _chrome(
+      spec,
+      picons: 'sparkle',
+      material: 'animation',
+    ),
+    'iconTapInsteadOfHold': _chrome(
+      spec,
+      picons: 'handTap',
+      material: 'touch_app_outlined',
+    ),
+    'iconGameCatcher': _chrome(
+      spec,
+      picons: 'basket',
+      material: 'shopping_basket_outlined',
+    ),
+    'iconGamePopper': _chrome(spec, picons: 'target', material: 'adjust'),
+    'iconAchievementFirst': _chrome(spec, picons: 'flag', material: 'flag_outlined'),
+    'iconAchievementHeat': _chrome(
+      spec,
+      picons: 'lightning',
+      material: 'local_fire_department_outlined',
+    ),
+    'iconAchievementScore': _chrome(spec, picons: 'star', material: 'star_outline'),
+    'iconAchievementRounds': _chrome(
+      spec,
+      picons: 'medal',
+      material: 'military_tech_outlined',
+    ),
+    // Avatars: distinct pictures, so no two players are told apart by
+    // colour alone.
+    for (final (i, (picons, material)) in const [
+      ('cat', 'pets'),
+      ('dog', 'cruelty_free'),
+      ('bird', 'flutter_dash'),
+      ('fish', 'set_meal'),
+      ('butterfly', 'emoji_nature'),
+      ('flower', 'local_florist'),
+      ('sun', 'wb_sunny'),
+      ('moon', 'nightlight_round'),
+    ].indexed)
+      'iconAvatar$i': _chrome(spec, picons: picons, material: material),
   };
 }
 

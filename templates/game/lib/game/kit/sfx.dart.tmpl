@@ -1,0 +1,156 @@
+import 'dart:async';
+import 'dart:developer' as developer;
+import 'dart:math';
+
+import 'package:flame_audio/flame_audio.dart';
+
+/// Every sound the game makes.
+///
+/// The files are synthesised by `tool/gen_sfx.dart` — generated from
+/// scratch, so there is no licence to track — into `assets/audio/sfx/`.
+/// Replace them with recorded sounds whenever you like; keep the names.
+///
+/// A sound heard many times a round has [variants] takes at slightly
+/// different pitches (`<name>_1.wav` …), so a run of them never
+/// machine-guns. Keep [variants] in step with the generator.
+///
+/// Mixing rules of thumb, which the generator follows: routine sounds sit
+/// below rewards, and danger is never quieter than routine — on a phone
+/// speaker, anything below ~300 Hz is barely heard, so give every warning
+/// some mid-range.
+enum Sfx {
+  /// A routine touch.
+  tap(variants: 3),
+
+  /// A reward: something caught, matched, collected.
+  collect(variants: 3),
+
+  /// A miss. Gentle: a miss is information, not a punishment.
+  miss,
+
+  /// The game got hotter (see `Heat`).
+  heat,
+
+  /// A round starts.
+  start,
+
+  /// A round ends.
+  finish,
+
+  /// A new best score.
+  record;
+
+  const Sfx({this.variants = 1});
+
+  final int variants;
+
+  String get asset => 'assets/audio/sfx/$name.wav';
+
+  /// The file for take [variant]; take 0 is [asset].
+  String assetFor(int variant) =>
+      variant == 0 ? asset : 'assets/audio/sfx/${name}_$variant.wav';
+}
+
+/// Picks the next take of a sound: at random, but never the same take twice
+/// running, which is what the ear catches.
+class VariantPicker {
+  VariantPicker([Random? random]) : _random = random ?? Random();
+
+  final Random _random;
+  final Map<Sfx, int> _last = {};
+
+  int next(Sfx sfx) {
+    if (sfx.variants <= 1) return 0;
+    final last = _last[sfx];
+    var pick = _random.nextInt(last == null ? sfx.variants : sfx.variants - 1);
+    if (last != null && pick >= last) pick++;
+    _last[sfx] = pick;
+    return pick;
+  }
+}
+
+/// Plays [Sfx]. An interface so tests and screenshot runs stay silent
+/// without touching a platform channel.
+abstract interface class SfxPlayer {
+  Future<void> preload();
+  void play(Sfx sfx, {double volume});
+  Future<void> dispose();
+}
+
+class SilentSfxPlayer implements SfxPlayer {
+  const SilentSfxPlayer();
+
+  @override
+  Future<void> preload() async {}
+
+  @override
+  void play(Sfx sfx, {double volume = 1}) {}
+
+  @override
+  Future<void> dispose() async {}
+}
+
+/// How the game's audio sits with everything else on the device: it mixes
+/// with the player's own music rather than stopping it, and respects the
+/// iPhone's silent switch.
+final AudioContext gameAudioContext = AudioContextConfig(
+  focus: AudioContextConfigFocus.mixWithOthers,
+  respectSilence: true,
+).build();
+
+/// Plays through flame_audio, one low-latency pool per take so a burst of
+/// taps never waits for a player to free up.
+class FlameSfxPlayer implements SfxPlayer {
+  FlameSfxPlayer();
+
+  final Map<String, AudioPool> _pools = {};
+  final VariantPicker _picker = VariantPicker();
+  Future<void>? _loading;
+
+  @override
+  Future<void> preload() => _loading ??= _load();
+
+  Future<void> _load() async {
+    for (final sfx in Sfx.values) {
+      for (var v = 0; v < sfx.variants; v++) {
+        final asset = sfx.assetFor(v);
+        try {
+          _pools[asset] = await FlameAudio.createPool(
+            asset,
+            maxPlayers: sfx.variants > 1 ? 2 : 3,
+            audioContext: gameAudioContext,
+          );
+        } catch (error, stackTrace) {
+          // A missing file or a device without working audio still plays
+          // the game, just without this one sound.
+          developer.log(
+            'sound unavailable: $asset',
+            name: 'sfx',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
+      }
+    }
+  }
+
+  @override
+  void play(Sfx sfx, {double volume = 1}) {
+    final pool = _pools[sfx.assetFor(_picker.next(sfx))];
+    if (pool == null) return;
+    unawaited(
+      pool.start(volume: volume).then<void>((_) {}, onError: (Object e) {
+        developer.log('could not play ${sfx.name}', name: 'sfx', error: e);
+      }),
+    );
+  }
+
+  @override
+  Future<void> dispose() async {
+    for (final pool in _pools.values) {
+      await pool.dispose();
+    }
+    _pools.clear();
+    _loading = null;
+  }
+}

@@ -1,0 +1,46 @@
+{{#picons}}
+import 'package:picons/picons.dart';
+{{/picons}}
+{{^picons}}
+import 'package:material_ui/material_ui.dart';
+{{/picons}}
+
+import 'game_entry.dart';
+import 'games/catcher/catcher_game.dart';
+{{#collection}}
+import 'games/popper/popper_game.dart';
+{{/collection}}
+import 'kit/palette.dart';
+
+/// Every game in the app, in menu order.
+///
+/// The extension point for content: add a folder under `games/`, then an
+/// entry here.{{^collection}} With one entry, the main menu is that game's menu and there
+/// is no picker. Add a second and turn this into a collection by giving the
+/// home screen a picker (`beej create --collection` shows how).{{/collection}}
+final List<GameEntry> gameEntries = [
+  GameEntry(
+    id: 'catcher',
+    title: (l10n) => l10n.gameCatcherTitle,
+    icon: {{iconGameCatcher}},
+    color: GamePalette.player,
+    create: CatcherGame.new,
+  ),
+{{#collection}}
+  GameEntry(
+    id: 'popper',
+    title: (l10n) => l10n.gamePopperTitle,
+    icon: {{iconGamePopper}},
+    color: GamePalette.good,
+    create: PopperGame.new,
+  ),
+{{/collection}}
+];
+
+/// The entry with [id], or null for an id nothing ships any more.
+GameEntry? gameById(String id) {
+  for (final entry in gameEntries) {
+    if (entry.id == id) return entry;
+  }
+  return null;
+}

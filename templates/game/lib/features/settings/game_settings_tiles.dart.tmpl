@@ -1,0 +1,53 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+{{#picons}}
+import 'package:picons/picons.dart';
+{{/picons}}
+
+import '../../game/state/game_prefs.dart';
+import '../../l10n/app_localizations.dart';
+
+/// The Play section of Settings: how the game sounds, moves and is held.
+///
+/// Every switch is applied at once and remembered. Reduced motion and tap
+/// instead of hold are separate on purpose: needing one says nothing about
+/// needing the other.
+List<Widget> gameSettingsTiles(BuildContext context, WidgetRef ref) {
+  final l10n = AppLocalizations.of(context);
+  final prefs = ref.watch(gamePrefsProvider);
+  final controller = ref.read(gamePrefsProvider.notifier);
+  return [
+    SwitchListTile(
+      secondary: const Icon({{iconSoundOn}}),
+      title: Text(l10n.settingsSound),
+      value: prefs.sound,
+      onChanged: controller.setSound,
+    ),
+    SwitchListTile(
+      secondary: const Icon({{iconMusicOn}}),
+      title: Text(l10n.settingsMusic),
+      value: prefs.music,
+      onChanged: controller.setMusic,
+    ),
+    SwitchListTile(
+      secondary: const Icon({{iconHaptics}}),
+      title: Text(l10n.settingsHaptics),
+      value: prefs.haptics,
+      onChanged: controller.setHaptics,
+    ),
+    SwitchListTile(
+      secondary: const Icon({{iconReducedMotion}}),
+      title: Text(l10n.settingsReducedMotion),
+      subtitle: Text(l10n.settingsReducedMotionBody),
+      value: prefs.reducedMotion,
+      onChanged: controller.setReducedMotion,
+    ),
+    SwitchListTile(
+      secondary: const Icon({{iconTapInsteadOfHold}}),
+      title: Text(l10n.settingsTapInsteadOfHold),
+      subtitle: Text(l10n.settingsTapInsteadOfHoldBody),
+      value: prefs.tapInsteadOfHold,
+      onChanged: controller.setTapInsteadOfHold,
+    ),
+  ];
+}

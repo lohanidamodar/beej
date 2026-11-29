@@ -21,20 +21,22 @@ class GoRouterBrick extends Brick {
   bool appliesTo(AppSpec spec) => spec.usesGoRouter;
 
   @override
-  List<TemplateFile> files(AppSpec spec) => const [
-    TemplateFile('router/go_router/app.dart.tmpl', 'lib/core/app.dart'),
-    TemplateFile(
+  List<TemplateFile> files(AppSpec spec) => [
+    const TemplateFile('router/go_router/app.dart.tmpl', 'lib/core/app.dart'),
+    const TemplateFile(
       'router/go_router/router.dart.tmpl',
       'lib/core/router/router.dart',
     ),
-    TemplateFile(
+    const TemplateFile(
       'router/go_router/navigation.dart.tmpl',
       'lib/core/router/navigation.dart',
     ),
-    TemplateFile(
-      'router/go_router/app_shell.dart.tmpl',
-      'lib/features/shell/app_shell.dart',
-    ),
+    // A game opens onto its own menu; it has no navigation shell.
+    if (!spec.isGame)
+      const TemplateFile(
+        'router/go_router/app_shell.dart.tmpl',
+        'lib/features/shell/app_shell.dart',
+      ),
   ];
 
   @override
@@ -61,19 +63,20 @@ class NavigatorBrick extends Brick {
   bool appliesTo(AppSpec spec) => !spec.usesGoRouter;
 
   @override
-  List<TemplateFile> files(AppSpec spec) => const [
-    TemplateFile('router/navigator/app.dart.tmpl', 'lib/core/app.dart'),
-    TemplateFile(
+  List<TemplateFile> files(AppSpec spec) => [
+    const TemplateFile('router/navigator/app.dart.tmpl', 'lib/core/app.dart'),
+    const TemplateFile(
       'router/navigator/router.dart.tmpl',
       'lib/core/router/router.dart',
     ),
-    TemplateFile(
+    const TemplateFile(
       'router/navigator/navigation.dart.tmpl',
       'lib/core/router/navigation.dart',
     ),
-    TemplateFile(
-      'router/navigator/app_shell.dart.tmpl',
-      'lib/features/shell/app_shell.dart',
-    ),
+    if (!spec.isGame)
+      const TemplateFile(
+        'router/navigator/app_shell.dart.tmpl',
+        'lib/features/shell/app_shell.dart',
+      ),
   ];
 }

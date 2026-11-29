@@ -1,0 +1,99 @@
+import 'package:flutter/services.dart' show SystemChannels;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:{{name}}/game/kit/feedback.dart';
+import 'package:{{name}}/game/kit/sfx.dart';
+import 'package:{{name}}/game/state/game_prefs.dart';
+
+/// Sounds played, instead of played.
+class _RecordingSfx implements SfxPlayer {
+  final List<Sfx> played = [];
+
+  @override
+  Future<void> preload() async {}
+
+  @override
+  void play(Sfx sfx, {double volume = 1}) => played.add(sfx);
+
+  @override
+  Future<void> dispose() async {}
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  final haptics = <String>[];
+  setUp(() {
+    haptics.clear();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'HapticFeedback.vibrate') {
+            haptics.add(call.arguments as String);
+          }
+          return null;
+        });
+  });
+
+  test('every haptic goes through the Vibration switch', () async {
+    GameFeedback(
+      prefs: const GamePrefs(haptics: false),
+      sfx: const SilentSfxPlayer(),
+    ).haptic(FeedbackTier.large);
+    await pumpEventQueue();
+    expect(haptics, isEmpty);
+
+    GameFeedback(
+      prefs: const GamePrefs(),
+      sfx: const SilentSfxPlayer(),
+    ).haptic(FeedbackTier.small);
+    await pumpEventQueue();
+    // lightImpact, not selectionClick: many Android phones ignore the click.
+    expect(haptics, ['HapticFeedbackType.lightImpact']);
+  });
+
+  test('every sound goes through the Sound switch', () {
+    final sfx = _RecordingSfx();
+    GameFeedback(prefs: const GamePrefs(sound: false), sfx: sfx).fire(
+      Sfx.collect,
+      FeedbackTier.small,
+    );
+    expect(sfx.played, isEmpty);
+    GameFeedback(prefs: const GamePrefs(), sfx: sfx).sound(Sfx.collect);
+    expect(sfx.played, [Sfx.collect]);
+  });
+
+  test('reduced motion stills decoration, and keeps something to see', () {
+    final calm = GameFeedback(
+      prefs: const GamePrefs(reducedMotion: true),
+      sfx: const SilentSfxPlayer(),
+    );
+    expect(calm.trauma(FeedbackTier.large), 0);
+    expect(calm.squash(0.3), 0);
+    expect(calm.particles(FeedbackTier.large), greaterThan(0));
+    expect(
+      calm.particles(FeedbackTier.large),
+      lessThan(
+        GameFeedback(
+          prefs: const GamePrefs(),
+          sfx: const SilentSfxPlayer(),
+        ).particles(FeedbackTier.large),
+      ),
+    );
+  });
+
+  testWidgets("the device's own reduced motion counts too", (tester) async {
+    late GamePrefs seen;
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: Builder(
+          builder: (context) {
+            seen = const GamePrefs().effective(context);
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    expect(seen.reducedMotion, isTrue);
+  });
+}

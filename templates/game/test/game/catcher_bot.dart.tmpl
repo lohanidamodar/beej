@@ -1,0 +1,111 @@
+import 'dart:math';
+
+import 'package:{{name}}/game/games/catcher/catcher_model.dart';
+
+/// Simulated players for the pure model: how a game is balanced without a
+/// room of testers.
+///
+/// Each bot has a human limit — a reaction time and how many lanes a second
+/// it can move — so the numbers say something about people, not about a
+/// perfect machine. See the `evaluating-gameplay-balance` skill.
+class CatcherBot {
+  CatcherBot({
+    required this.reaction,
+    required this.lanesPerSecond,
+    required this.avoidsSpiky,
+    required this.random,
+    this.idle = false,
+  });
+
+  /// Stands still. Doing nothing must neither win nor stall a game.
+  factory CatcherBot.idle(Random random) => CatcherBot(
+    reaction: 1,
+    lanesPerSecond: 0,
+    avoidsSpiky: false,
+    random: random,
+    idle: true,
+  );
+
+  /// An attentive older player.
+  factory CatcherBot.careful(Random random) => CatcherBot(
+    reaction: 0.3,
+    lanesPerSecond: 7,
+    avoidsSpiky: true,
+    random: random,
+  );
+
+  /// A young player: slow to react, slow to move.
+  factory CatcherBot.young(Random random) => CatcherBot(
+    reaction: 0.6,
+    lanesPerSecond: 3.5,
+    avoidsSpiky: false,
+    random: random,
+  );
+
+  final double reaction;
+  final double lanesPerSecond;
+  final bool avoidsSpiky;
+  final Random random;
+  final bool idle;
+
+  double _thinking = 0;
+  double _moveBudget = 0;
+
+  void act(CatcherModel model, double dt) {
+    if (idle) return;
+    _thinking -= dt;
+    _moveBudget = min(1, _moveBudget + dt * lanesPerSecond);
+    if (_thinking > 0) return;
+    // Aim at the lowest good drop; step aside from a spiky one in the lane.
+    final target = model.nextGood;
+    var lane = target?.lane ?? model.basketLane;
+    if (avoidsSpiky) {
+      for (final drop in model.drops) {
+        if (drop.kind == DropKind.spiky &&
+            drop.lane == lane &&
+            drop.y > CatcherModel.floor * 0.7) {
+          lane = lane == 0 ? 1 : lane - 1;
+        }
+      }
+    }
+    if (lane != model.basketLane && _moveBudget >= 1) {
+      _moveBudget -= 1;
+      model.nudge(lane > model.basketLane ? 1 : -1);
+      _thinking = reaction * (0.6 + random.nextDouble() * 0.8) / 3;
+    }
+  }
+}
+
+class BotRound {
+  const BotRound({
+    required this.caught,
+    required this.missed,
+    required this.seconds,
+    required this.ended,
+  });
+
+  final int caught;
+  final int missed;
+  final double seconds;
+  final bool ended;
+
+  double get caughtShare =>
+      caught + missed == 0 ? 0 : caught / (caught + missed);
+}
+
+/// Play one 60-second round of [model] with [bot] at 60 frames a second.
+BotRound playRound(CatcherModel model, CatcherBot bot) {
+  const dt = 1 / 60;
+  var t = 0.0;
+  while (t < 60 && !model.isOut) {
+    bot.act(model, dt);
+    model.step(dt);
+    t += dt;
+  }
+  return BotRound(
+    caught: model.caught,
+    missed: model.missed,
+    seconds: t,
+    ended: model.isOut,
+  );
+}

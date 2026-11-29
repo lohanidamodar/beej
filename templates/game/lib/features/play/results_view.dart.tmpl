@@ -1,0 +1,205 @@
+import 'package:material_ui/material_ui.dart';
+{{#picons}}
+import 'package:picons/picons.dart';
+{{/picons}}
+
+import '../../core/theme/tokens.dart';
+{{#achievements}}
+import '../../game/records/achievements.dart';
+{{/achievements}}
+import '../../game/records/records.dart';
+import '../../l10n/app_localizations.dart';
+import '../game_ui/game_buttons.dart';
+
+/// The end of a round: the score, big, and what it meant.
+///
+/// Celebrate what went right — a new best, a place on the leaderboard,
+/// something earned — and never dwell on what went wrong. "Play again" has
+/// focus, because it is what most players want next.
+class ResultsView extends StatelessWidget {
+  const ResultsView({
+    required this.score,
+    required this.outcome,
+    required this.onAgain,
+    required this.onDone,
+    this.who,
+    this.againLabel,
+    this.doneLabel,
+    super.key,
+  });
+
+  final int score;
+  final RoundOutcome outcome;
+  final VoidCallback onAgain;
+  final VoidCallback onDone;
+
+  /// Whose turn it was{{#passAndPlay}}, in Pass & Play{{/passAndPlay}}.
+  final Widget? who;
+  final String? againLabel;
+  final String? doneLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final rank = outcome.rank;
+    final best = outcome.records.best;
+
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(Spacing.xl),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (who != null) ...[
+                    Center(child: who),
+                    const SizedBox(height: Spacing.lg),
+                  ],
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      l10n.resultsTitle,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.headlineMedium,
+                    ),
+                  ),
+                  const SizedBox(height: Spacing.md),
+                  Semantics(
+                    label: l10n.hudScore(score),
+                    excludeSemantics: true,
+                    child: Text(
+                      '$score',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.displayLarge?.copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: Spacing.md),
+                  if (outcome.newBest)
+                    _Badge(
+                      icon: {{iconBest}},
+                      text: l10n.resultsNewBest,
+                      color: scheme.primaryContainer,
+                      onColor: scheme.onPrimaryContainer,
+                    )
+                  else if (best != null)
+                    Text(
+                      l10n.menuBest(best),
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.titleMedium,
+                    ),
+{{#dailyChallenge}}
+                  if (outcome.newDailyBest) ...[
+                    const SizedBox(height: Spacing.sm),
+                    _Badge(
+                      icon: {{iconDaily}},
+                      text: l10n.resultsDailyBest,
+                      color: scheme.secondaryContainer,
+                      onColor: scheme.onSecondaryContainer,
+                    ),
+                  ],
+{{/dailyChallenge}}
+                  if (rank != null && !outcome.newBest) ...[
+                    const SizedBox(height: Spacing.sm),
+                    Text(
+                      l10n.resultsRank(rank),
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyLarge,
+                    ),
+                  ],
+{{#achievements}}
+                  for (final id in outcome.earned)
+                    if (_achievement(id) case final achievement?) ...[
+                      const SizedBox(height: Spacing.sm),
+                      _Badge(
+                        icon: achievement.icon,
+                        text: l10n.resultsEarned(achievement.title(l10n)),
+                        color: scheme.tertiaryContainer,
+                        onColor: scheme.onTertiaryContainer,
+                      ),
+                    ],
+{{/achievements}}
+                  const SizedBox(height: Spacing.xl),
+                  GameButton(
+                    icon: {{iconRestart}},
+                    label: againLabel ?? l10n.resultsPlayAgain,
+                    primary: true,
+                    autofocus: true,
+                    onPressed: onAgain,
+                  ),
+                  const SizedBox(height: Spacing.md),
+                  GameButton(
+                    icon: {{iconHome}},
+                    label: doneLabel ?? l10n.resultsMenu,
+                    onPressed: onDone,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+{{#achievements}}
+
+Achievement? _achievement(String id) {
+  for (final achievement in achievements) {
+    if (achievement.id == id) return achievement;
+  }
+  return null;
+}
+{{/achievements}}
+
+class _Badge extends StatelessWidget {
+  const _Badge({
+    required this.icon,
+    required this.text,
+    required this.color,
+    required this.onColor,
+  });
+
+  final IconData icon;
+  final String text;
+  final Color color;
+  final Color onColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: Spacing.lg,
+          vertical: Spacing.sm,
+        ),
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(Radii.pill),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: onColor),
+            const SizedBox(width: Spacing.sm),
+            Flexible(
+              child: Text(
+                text,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  color: onColor,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

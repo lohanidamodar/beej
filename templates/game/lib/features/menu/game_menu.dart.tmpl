@@ -1,0 +1,212 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+{{#picons}}
+import 'package:picons/picons.dart';
+{{/picons}}
+
+import '../../core/router/navigation.dart';
+import '../../core/router/routes.dart';
+import '../../core/theme/tokens.dart';
+import '../../game/game_entry.dart';
+{{#collection}}
+import '../../game/registry.dart';
+{{/collection}}
+import '../../game/records/records.dart';
+import '../../game/state/game_providers.dart';
+import '../../l10n/app_localizations.dart';
+import '../game_ui/audio_toggles.dart';
+import '../game_ui/exit_app.dart';
+import '../game_ui/game_buttons.dart';
+
+/// One game's main menu.
+///
+/// The first thing on it is the thing most players want: **Continue** when a
+/// round was left mid-play, otherwise **Play**, focused so Enter or a
+/// gamepad's A starts it. Everything else is a button, never a gesture to
+/// discover, and the picture comes before the name.
+///
+/// With [isHome] it is the app's home screen, so it also carries Settings,
+/// the sound and music toggles, and Exit where the platform allows one.
+class GameMenu extends ConsumerWidget {
+  const GameMenu({required this.entry, this.isHome = false, super.key});
+
+  final GameEntry entry;
+  final bool isHome;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final saved = ref.watch(savedRoundsProvider)[entry.id];
+    final records =
+        ref.watch(recordsProvider)[entry.id] ?? const GameRecords();
+    final best = records.best;
+
+    void play(PlayStart start) =>
+        context.pushTo<void>(Routes.play(entry.id, start: start.name));
+
+    return SafeArea(
+      child: LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          padding: const EdgeInsets.all(Spacing.xl),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: constraints.maxHeight - Spacing.xl * 2,
+            ),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(child: GamePicture(entry: entry, size: 128)),
+                    const SizedBox(height: Spacing.lg),
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        isHome ? l10n.appTitle : entry.title(l10n),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.displaySmall,
+                      ),
+                    ),
+                    if (best != null) ...[
+                      const SizedBox(height: Spacing.sm),
+                      Text(
+                        l10n.menuBest(best),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ],
+                    const SizedBox(height: Spacing.xl),
+                    if (saved != null) ...[
+                      GameButton(
+                        icon: {{iconPlay}},
+                        label: l10n.menuContinue,
+                        primary: true,
+                        autofocus: true,
+                        onPressed: () => play(PlayStart.resume),
+                      ),
+                      const SizedBox(height: Spacing.md),
+                    ],
+                    GameButton(
+                      icon: saved == null ? {{iconPlay}} : {{iconRestart}},
+                      label: saved == null ? l10n.menuPlay : l10n.menuNewGame,
+                      primary: saved == null,
+                      autofocus: saved == null,
+                      onPressed: () => play(PlayStart.fresh),
+                    ),
+{{#dailyChallenge}}
+                    const SizedBox(height: Spacing.md),
+                    GameButton(
+                      icon: {{iconDaily}},
+                      label: l10n.menuDaily,
+                      onPressed: () => play(PlayStart.daily),
+                    ),
+{{/dailyChallenge}}
+{{#passAndPlay}}
+                    const SizedBox(height: Spacing.md),
+                    GameButton(
+                      icon: {{iconPlayers}},
+                      label: l10n.menuPassAndPlay,
+                      onPressed: () => play(PlayStart.party),
+                    ),
+{{/passAndPlay}}
+                    const SizedBox(height: Spacing.md),
+                    GameButton(
+                      icon: {{iconScores}},
+                      label: l10n.menuScores,
+                      onPressed: () =>
+                          context.pushTo<void>(Routes.scores(entry.id)),
+                    ),
+                    if (isHome) ...[
+                      const SizedBox(height: Spacing.xl),
+                      const HomeActions(),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Settings, the audio toggles and Exit: the home screen's round buttons.
+class HomeActions extends StatelessWidget {
+  const HomeActions({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: Spacing.md,
+      runSpacing: Spacing.md,
+      children: [
+        RoundButton(
+          icon: {{iconSettings}},
+          label: l10n.navSettings,
+          onPressed: () => context.pushTo<void>(Routes.settings),
+        ),
+        const AudioToggles(),
+        if (canExitApp)
+          RoundButton(
+            icon: {{iconExit}},
+            label: l10n.menuExit,
+            onPressed: exitApp,
+          ),
+      ],
+    );
+  }
+}
+
+/// A game's picture: its icon on its colour. Shown before its name
+/// everywhere, so a player who cannot read yet still finds their game.
+class GamePicture extends StatelessWidget {
+  const GamePicture({required this.entry, this.size = 96, super.key});
+
+  final GameEntry entry;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return ExcludeSemantics(
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: entry.color,
+          borderRadius: BorderRadius.circular(size * 0.3),
+        ),
+        child: Icon(
+          entry.icon,
+          size: size * 0.55,
+          color: const Color(0xFF14161F),
+        ),
+      ),
+    );
+  }
+}
+{{#collection}}
+
+/// A game's menu, pushed from the picker.
+class GameMenuScreen extends StatelessWidget {
+  const GameMenuScreen({required this.gameId, super.key});
+
+  final String gameId;
+
+  @override
+  Widget build(BuildContext context) {
+    final entry = gameById(gameId);
+    return Scaffold(
+      appBar: AppBar(),
+      body: entry == null
+          ? const SizedBox.shrink()
+          : GameMenu(entry: entry),
+    );
+  }
+}
+{{/collection}}

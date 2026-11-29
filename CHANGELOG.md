@@ -1,5 +1,63 @@
 # Changelog
 
+## Unreleased
+
+### Games: `kind: game`
+
+`beej create <name> --kind game` plants a Flutter + Flame game instead of an
+app. The shell is replaced and everything beneath it is kept: theme, both
+locales, About, error capture, the accessibility suite, fastlane, CI and the
+store skills all carry over.
+
+- **A game's own shell.** Home is the game's main menu — Continue, Play,
+  today's challenge, Scores, Settings, sound and music toggles, and Exit on
+  Android and desktop (never on iOS, which rejects apps that quit
+  themselves). No tab bar. A pause overlay that traps focus, and a results
+  screen that celebrates a new best, a leaderboard place and anything earned.
+- **Records on the device.** A local leaderboard (the best ten rounds per
+  game), bests, rounds played, and Continue: a round is saved whenever it
+  pauses, including when the app goes to the background.
+- **Settings for play.** Sound, music, vibration, reduced motion (which also
+  follows the device's own setting) and tap instead of hold, applied at once
+  and remembered.
+- **The game kit**, each piece the fix for something that went wrong in a
+  shipped arcade without it: a base game with one game clock, sub-stepped
+  updates, hit-stop that never costs play time, and input that stops at the
+  buzzer; game-time timers in place of `Future.delayed`; one feedback facade
+  for sound, haptics, shake and particles, behind the switches; a forgiving
+  first round, young and older difficulty bands, and in-round adaptive heat;
+  seeded rules, looks and effects as separate random streams; a hint hand
+  that teaches without words; keyboard and gamepad as named actions; a
+  safe-area HUD; paint and text caching; an SVG art loader; synthesised sound
+  effects and music, so there is no licence to track.
+- **A sample game**, Catcher, wired end to end, with model tests, bot
+  playtests and a flame_test example. `lib/sandbox.dart` starts straight into
+  it at any seed and level.
+- **Options:** `game.collection` (a picker and a second sample),
+  `game.passAndPlay` (players, a hand-off between turns on one seed,
+  per-player bests), `game.dailyChallenge` and `game.achievements` (both on).
+- **Flame 2**, pinned exactly with flame_audio and flame_test: the line the
+  vendored skill describes, and the one that moved onto material_ui.
+- **A desktop window baseline:** 1024 × 720, never smaller than 480 × 600,
+  on Windows, Linux and macOS.
+- **Game UI guidelines** in `docs/GAME_UI_GUIDELINES.md`, and as the
+  `game-app-guidelines` skill — in the generated game and in this repository.
+- **Thirteen game skills** copied in with their licences (MIT and
+  Apache-2.0): Flame's own, the engine-neutral game-feel, UI, input and audio
+  skills, and the mini-game design and review set. `agents.skills: all` now
+  means every skill for the project's kind, so an app never gets them.
+- **Tests that hold the rules:** a hygiene test fails the build on wall-clock
+  timers, direct haptics, allocation in `render` or `update`, or a missing
+  sound; and two new matrix cases, `game` and `game_collection`, between them
+  turn every game option on and off.
+
+### Fixed
+
+- **Line endings.** A `.gitattributes` pins LF. On a Windows checkout with
+  `core.autocrlf=true` the templates were written with CRLF, so the embedded
+  copies disagreed with their files and `dart test` failed on line endings
+  alone.
+
 ## 1.4.0
 
 ### An accessibility baseline in every app

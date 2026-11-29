@@ -56,6 +56,14 @@ String exampleSpec() =>
 # Generate with: beej create --spec this-file.yaml
 
 name: tipot                     # required (or pass it as the first argument)
+kind: ${AppKind.app.wire}                       # ${AppKind.game.wire}: a Flame game with its own main menu
+
+# Only read when kind is game. nav and features.onboarding are ignored there.
+# game:
+#   collection: false           # several games behind a picker
+#   passAndPlay: false          # players and a pass-the-device hand-off
+#   dailyChallenge: true        # a seeded run of the day
+#   achievements: true
 displayName: Tipot
 description: Notes and todos that stay out of the way.
 org: ${SpecDefaults.org}

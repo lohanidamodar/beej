@@ -1,0 +1,202 @@
+import 'dart:math';
+
+import 'package:flame/components.dart' show Vector2;
+
+import '../../kit/difficulty.dart';
+import '../../kit/input.dart' show nearestWithin;
+
+
+/// One bubble on screen.
+class Bubble {
+  Bubble({
+    required this.id,
+    required this.x,
+    required this.y,
+    required this.life,
+    this.age = 0,
+  });
+
+  final int id;
+  final double x;
+  final double y;
+
+  /// Seconds it stays before it fades away.
+  final double life;
+  double age;
+
+  double get left => (life - age).clamp(0, life).toDouble();
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'x': x,
+    'y': y,
+    'life': life,
+    'age': age,
+  };
+
+  static Bubble fromJson(Map<String, Object?> json) => Bubble(
+    id: (json['id']! as num).toInt(),
+    x: (json['x']! as num).toDouble(),
+    y: (json['y']! as num).toDouble(),
+    life: (json['life']! as num).toDouble(),
+    age: (json['age']! as num).toDouble(),
+  );
+}
+
+sealed class PopperEvent {
+  const PopperEvent();
+}
+
+class BubbleSpawned extends PopperEvent {
+  const BubbleSpawned(this.bubble);
+  final Bubble bubble;
+}
+
+class BubblePopped extends PopperEvent {
+  const BubblePopped({
+    required this.id,
+    required this.x,
+    required this.y,
+    required this.points,
+  });
+  final int id;
+  final double x;
+  final double y;
+  final int points;
+}
+
+class BubbleFaded extends PopperEvent {
+  const BubbleFaded(this.id);
+  final int id;
+}
+
+class PopperHeatRose extends PopperEvent {
+  const PopperHeatRose(this.level);
+  final int level;
+}
+
+/// The rules of Popper: bubbles appear; pop them before they fade.
+///
+/// No lives and no penalty. A bubble that fades only cools the heat, so the
+/// worst a round can go is a low score — the right shape for the youngest
+/// players.
+class PopperModel {
+  PopperModel({required int seed, required this.difficulty, Random? random})
+    : _random = random ?? Random(seed);
+
+  /// The area bubbles appear in, in world units.
+  static const double left = 50;
+  static const double right = 350;
+  static const double top = 140;
+  static const double bottom = 660;
+
+  static const double radius = 34;
+
+  /// How far outside a bubble a tap still reaches it: small fingers, moving
+  /// targets.
+  static const double reach = radius + 24;
+
+  static const int maxOnScreen = 4;
+
+  final Difficulty difficulty;
+  final Random _random;
+  final Heat heat = Heat();
+
+  final List<Bubble> bubbles = [];
+  int score = 0;
+  int popped = 0;
+  int faded = 0;
+  int _nextId = 0;
+  double _untilSpawn = 0.4;
+
+  double get bubbleLife => difficulty.lerp(2.6, 1.1) / heat.speed(0.12);
+  double get spawnInterval => difficulty.lerp(0.95, 0.45);
+
+  final List<PopperEvent> _events = [];
+
+  /// Advance [dt] seconds. The returned list is reused by the next call.
+  List<PopperEvent> step(double dt) {
+    final events = _events..clear();
+    _untilSpawn -= dt;
+    if (_untilSpawn <= 0) {
+      _untilSpawn += spawnInterval;
+      if (bubbles.length < maxOnScreen) {
+        final bubble = Bubble(
+          id: _nextId++,
+          x: left + _random.nextDouble() * (right - left),
+          y: top + _random.nextDouble() * (bottom - top),
+          life: bubbleLife,
+        );
+        bubbles.add(bubble);
+        events.add(BubbleSpawned(bubble));
+      }
+    }
+    for (var i = bubbles.length - 1; i >= 0; i--) {
+      final bubble = bubbles[i];
+      bubble.age += dt;
+      if (bubble.age < bubble.life) continue;
+      bubbles.removeAt(i);
+      faded += 1;
+      heat.slip();
+      events.add(BubbleFaded(bubble.id));
+    }
+    return events;
+  }
+
+  final Vector2 _tap = Vector2.zero();
+  final Vector2 _at = Vector2.zero();
+
+  /// A tap at ([x], [y]): pops the nearest bubble in reach, if any.
+  List<PopperEvent> tap(double x, double y) {
+    _tap.setValues(x, y);
+    final target = nearestWithin(
+      _tap,
+      bubbles,
+      (bubble) => _at..setValues(bubble.x, bubble.y),
+      radius: reach,
+    );
+    if (target == null) return const [];
+    bubbles.remove(target);
+    final points = 1 + heat.bonus;
+    score += points;
+    popped += 1;
+    return [
+      BubblePopped(id: target.id, x: target.x, y: target.y, points: points),
+      if (heat.good()) PopperHeatRose(heat.level),
+    ];
+  }
+
+  /// The bubble closest to fading: what a hint should point at.
+  Bubble? get mostUrgent {
+    Bubble? best;
+    for (final bubble in bubbles) {
+      if (best == null || bubble.left < best.left) best = bubble;
+    }
+    return best;
+  }
+
+  Map<String, Object?> toJson() => {
+    'score': score,
+    'popped': popped,
+    'faded': faded,
+    'nextId': _nextId,
+    'untilSpawn': _untilSpawn,
+    'heat': heat.toJson(),
+    'bubbles': [for (final b in bubbles) b.toJson()],
+  };
+
+  void restore(Map<String, Object?> json) {
+    score = (json['score'] as num? ?? 0).toInt();
+    popped = (json['popped'] as num? ?? 0).toInt();
+    faded = (json['faded'] as num? ?? 0).toInt();
+    _nextId = (json['nextId'] as num? ?? 0).toInt();
+    _untilSpawn = (json['untilSpawn'] as num? ?? _untilSpawn).toDouble();
+    heat.restore((json['heat'] as Map?)?.cast<String, Object?>() ?? const {});
+    bubbles
+      ..clear()
+      ..addAll([
+        for (final b in (json['bubbles'] as List?) ?? const [])
+          Bubble.fromJson((b as Map).cast<String, Object?>()),
+      ]);
+  }
+}

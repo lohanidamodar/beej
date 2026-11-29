@@ -1,0 +1,65 @@
+import 'dart:ui';
+
+import 'package:flame/components.dart';
+import 'package:flutter/painting.dart' show TextPainter, TextStyle;
+
+/// Helpers for drawing without allocating in `render` or `update`.
+///
+/// The rule (enforced by `test/game/hygiene_test.dart`): no `Paint()`,
+/// `Path()`, `TextPainter(`, `Vector2(` or `createShader` inside a `render`
+/// or `update` body. Build them once — as fields, or on resize — and reuse
+/// them. A frame is about 16 ms; garbage made in it is collected in a later
+/// one, as a stutter.
+
+/// A number drawn on the canvas that lays itself out only when it changes.
+///
+/// `TextPaint.render` would lay the text out every frame. A score changes a
+/// few times a second at most, so this keeps the laid-out text and redoes
+/// it only for a new value.
+class CachedNumberText {
+  CachedNumberText(TextStyle style) : _paint = TextPaint(style: style);
+
+  final TextPaint _paint;
+  int? _value;
+  TextPainter? _painter;
+
+  /// Draw [value] with [anchor] at ([x], [y]).
+  void render(Canvas canvas, int value, double x, double y, Anchor anchor) {
+    if (value != _value || _painter == null) {
+      _value = value;
+      _painter = _paint.toTextPainter('$value');
+    }
+    final painter = _painter!;
+    painter.paint(
+      canvas,
+      Offset(x - anchor.x * painter.width, y - anchor.y * painter.height),
+    );
+  }
+}
+
+/// A static scene recorded once into a [Picture] and replayed every frame.
+///
+/// A backdrop of many paths costs one draw call this way. Re-record it in
+/// `onGameResize` if it depends on the screen size.
+class RecordedScene {
+  Picture? _picture;
+
+  bool get isRecorded => _picture != null;
+
+  void record(void Function(Canvas canvas) draw) {
+    _picture?.dispose();
+    final recorder = PictureRecorder();
+    draw(Canvas(recorder));
+    _picture = recorder.endRecording();
+  }
+
+  void render(Canvas canvas) {
+    final picture = _picture;
+    if (picture != null) canvas.drawPicture(picture);
+  }
+
+  void dispose() {
+    _picture?.dispose();
+    _picture = null;
+  }
+}

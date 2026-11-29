@@ -1,0 +1,27 @@
+/// Today's challenge.
+///
+/// The seed is derived from the date and the game, so every device plays
+/// the same run on the same day — with no server. The day is the player's
+/// local day: a challenge that rolled over at midnight UTC would change
+/// mid-afternoon for half the world.
+library;
+
+/// `yyyy-mm-dd` for [day], in local time.
+String dayKey(DateTime day) {
+  final local = day.toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${local.year}-${two(local.month)}-${two(local.day)}';
+}
+
+/// The seed for [gameId]'s challenge on [day].
+///
+/// FNV-1a over the day and the id: stable across devices, Dart versions and
+/// platforms, unlike `String.hashCode`, which is not guaranteed to be.
+int dailySeed(DateTime day, String gameId) {
+  var hash = 0x811c9dc5;
+  for (final unit in '${dayKey(day)}/$gameId'.codeUnits) {
+    hash ^= unit;
+    hash = (hash * 0x01000193) & 0x7fffffff;
+  }
+  return hash;
+}
