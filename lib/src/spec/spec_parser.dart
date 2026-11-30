@@ -155,11 +155,7 @@ SpecInput parseSpecYaml(String yamlText, {String source = 'spec'}) {
       'kind',
       source,
     ),
-    collection: _boolOrNull(
-      gameMap?['collection'],
-      'game.collection',
-      source,
-    ),
+    collection: _boolOrNull(gameMap?['collection'], 'game.collection', source),
     passAndPlay: _boolOrNull(
       gameMap?['passAndPlay'],
       'game.passAndPlay',

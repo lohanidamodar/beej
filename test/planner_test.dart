@@ -511,27 +511,30 @@ void main() {
       }
     });
 
-    test('a game gets every skill, the game ones with their licences', () async {
-      final plan = await planFor(
-        const SpecInput(name: 'a1', kind: AppKind.game),
-      );
-      for (final skill in SkillKind.values) {
-        expect(
-          pathsOf(plan),
-          contains('.claude/skills/${skill.wire}/SKILL.md'),
-          reason: '${skill.wire} missing',
+    test(
+      'a game gets every skill, the game ones with their licences',
+      () async {
+        final plan = await planFor(
+          const SpecInput(name: 'a1', kind: AppKind.game),
         );
-        // Every vendored skill carries its licence; beej's own does not
-        // need one.
-        if (skill.game && skill != SkillKind.gameAppGuidelines) {
+        for (final skill in SkillKind.values) {
           expect(
             pathsOf(plan),
-            contains('.claude/skills/${skill.wire}/LICENSE'),
-            reason: '${skill.wire} ships without its LICENSE',
+            contains('.claude/skills/${skill.wire}/SKILL.md'),
+            reason: '${skill.wire} missing',
           );
+          // Every vendored skill carries its licence; beej's own does not
+          // need one.
+          if (skill.game && skill != SkillKind.gameAppGuidelines) {
+            expect(
+              pathsOf(plan),
+              contains('.claude/skills/${skill.wire}/LICENSE'),
+              reason: '${skill.wire} ships without its LICENSE',
+            );
+          }
         }
-      }
-    });
+      },
+    );
 
     test('.mcp.json is valid JSON with appwrite off', () async {
       // The appwrite entry is comma-separated inside the object, so the

@@ -313,13 +313,21 @@ Map<String, dynamic> buildContext(AppSpec spec) {
       material: 'shopping_basket_outlined',
     ),
     'iconGamePopper': _chrome(spec, picons: 'target', material: 'adjust'),
-    'iconAchievementFirst': _chrome(spec, picons: 'flag', material: 'flag_outlined'),
+    'iconAchievementFirst': _chrome(
+      spec,
+      picons: 'flag',
+      material: 'flag_outlined',
+    ),
     'iconAchievementHeat': _chrome(
       spec,
       picons: 'lightning',
       material: 'local_fire_department_outlined',
     ),
-    'iconAchievementScore': _chrome(spec, picons: 'star', material: 'star_outline'),
+    'iconAchievementScore': _chrome(
+      spec,
+      picons: 'star',
+      material: 'star_outline',
+    ),
     'iconAchievementRounds': _chrome(
       spec,
       picons: 'medal',

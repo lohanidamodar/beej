@@ -214,6 +214,7 @@ abstract final class SpecDefaults {
   /// Agents are a first-class user of these projects, so the tooling that
   /// makes them effective ships by default.
   static const agentConfig = true;
+
   ///
   /// Every skill that applies to the project's kind: a plain app never gets
   /// the game skills, see [SkillKind.appliesTo].

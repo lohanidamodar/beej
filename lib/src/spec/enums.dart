@@ -127,10 +127,7 @@ enum SkillKind {
   maximizingGameFeel('maximizing-game-feel', game: true),
   designingMiniGames('designing-mini-games', game: true),
   arcadifyingMiniGames('arcadifying-mini-games', game: true),
-  auditingGameScreenReadability(
-    'auditing-game-screen-readability',
-    game: true,
-  ),
+  auditingGameScreenReadability('auditing-game-screen-readability', game: true),
   directingGameVisuals('directing-game-visuals', game: true),
   evaluatingGameplayBalance('evaluating-gameplay-balance', game: true),
   gatingIntentLegibility('gating-intent-legibility', game: true);

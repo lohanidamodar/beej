@@ -172,8 +172,7 @@ class GameBrick extends Brick {
       edits: [
         ReplaceMatch(
           pattern: RegExp(r'Win32Window::Size size\(\d+, \d+\);'),
-          replacement:
-              'Win32Window::Size size($windowWidth, $windowHeight);',
+          replacement: 'Win32Window::Size size($windowWidth, $windowHeight);',
           describe: 'the initial window size',
         ),
       ],
@@ -185,7 +184,8 @@ class GameBrick extends Brick {
         ReplaceMatch(
           // flutter create mixes line endings in this file; accept either.
           pattern: RegExp(r'  switch \(message\) \{\r?\n    case WM_DESTROY:'),
-          replacement: '''  switch (message) {
+          replacement:
+              '''  switch (message) {
     case WM_GETMINMAXINFO: {
       // The game's window baseline (beej): below this the menu's buttons
       // and the HUD stop fitting. In physical pixels, so scaled for DPI.

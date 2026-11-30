@@ -57,8 +57,7 @@ String triggerFor(String id) => switch (id) {
   'sqflite' => 'database: sqflite',
   'notifications' => 'features.notifications: true',
   'onboarding' => 'features.onboarding: true',
-  'app_data_storage' =>
-    'database: sqflite, features.onboarding, or kind: game',
+  'app_data_storage' => 'database: sqflite, features.onboarding, or kind: game',
   'game' => 'kind: game',
   'game_collection' => 'kind: game, game.collection: true',
   'game_daily' => 'kind: game, game.dailyChallenge: true',

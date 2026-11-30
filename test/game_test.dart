@@ -77,10 +77,9 @@ game:
       );
       final issues = validateSpec(spec);
       expect(issues.where((i) => i.isError), isEmpty);
-      expect(
-        {for (final i in issues.where((i) => !i.isError)) i.field},
-        containsAll(['nav.tabs', 'nav.style', 'features.onboarding']),
-      );
+      expect({
+        for (final i in issues.where((i) => !i.isError)) i.field,
+      }, containsAll(['nav.tabs', 'nav.style', 'features.onboarding']));
       expect(spec.hasOnboarding, isFalse);
     });
 
@@ -100,36 +99,38 @@ game:
   });
 
   group('the plan', () {
-    test('a game gets the shell, the kit and the sample, and no tab shell',
-        () async {
-      final paths = _paths(await _plan(_game));
-      expect(
-        paths,
-        containsAll([
-          'lib/game/kit/base_game.dart',
-          'lib/game/kit/game_timers.dart',
-          'lib/game/registry.dart',
-          'lib/game/games/catcher/catcher_game.dart',
-          'lib/features/home/home_screen.dart',
-          'lib/features/menu/game_menu.dart',
-          'lib/features/play/game_stage.dart',
-          'lib/features/scores/scores_screen.dart',
-          'lib/game/records/daily.dart',
-          'lib/game/records/achievements.dart',
-          'lib/core/storage/app_data_directory.dart',
-          'lib/sandbox.dart',
-          'tool/gen_sfx.dart',
-          'docs/GAME_UI_GUIDELINES.md',
-          'test/game/base_game_test.dart',
-          'test/game/hygiene_test.dart',
-          'test/play_flow_test.dart',
-        ]),
-      );
-      expect(paths, isNot(contains('lib/features/shell/app_shell.dart')));
-      expect(paths, isNot(contains('test/responsive_test.dart')));
-      expect(paths.where((p) => p.contains('popper')), isEmpty);
-      expect(paths.where((p) => p.contains('players')), isEmpty);
-    });
+    test(
+      'a game gets the shell, the kit and the sample, and no tab shell',
+      () async {
+        final paths = _paths(await _plan(_game));
+        expect(
+          paths,
+          containsAll([
+            'lib/game/kit/base_game.dart',
+            'lib/game/kit/game_timers.dart',
+            'lib/game/registry.dart',
+            'lib/game/games/catcher/catcher_game.dart',
+            'lib/features/home/home_screen.dart',
+            'lib/features/menu/game_menu.dart',
+            'lib/features/play/game_stage.dart',
+            'lib/features/scores/scores_screen.dart',
+            'lib/game/records/daily.dart',
+            'lib/game/records/achievements.dart',
+            'lib/core/storage/app_data_directory.dart',
+            'lib/sandbox.dart',
+            'tool/gen_sfx.dart',
+            'docs/GAME_UI_GUIDELINES.md',
+            'test/game/base_game_test.dart',
+            'test/game/hygiene_test.dart',
+            'test/play_flow_test.dart',
+          ]),
+        );
+        expect(paths, isNot(contains('lib/features/shell/app_shell.dart')));
+        expect(paths, isNot(contains('test/responsive_test.dart')));
+        expect(paths.where((p) => p.contains('popper')), isEmpty);
+        expect(paths.where((p) => p.contains('players')), isEmpty);
+      },
+    );
 
     test('an app gets none of the game', () async {
       final paths = _paths(await _plan(const SpecInput(name: 'a1')));
@@ -159,50 +160,57 @@ game:
       );
     });
 
-    test('Flame is pinned exactly, and its three packages move together',
-        () async {
-      final plan = await _plan(_game);
-      String? constraint(String name) => [
-        ...plan.dependencies,
-        ...plan.devDependencies,
-      ].firstWhere((d) => d.name == name).constraint;
-      expect(constraint('flame'), Versions.flame);
-      expect(constraint('flame_audio'), Versions.flameAudio);
-      expect(constraint('flame_test'), Versions.flameTest);
-      for (final pin in [
-        Versions.flame,
-        Versions.flameAudio,
-        Versions.flameTest,
-      ]) {
-        expect(pin, isNot(startsWith('^')), reason: 'a prerelease is pinned');
-      }
-      expect(plan.assetDirs, containsAll(GameBrick().assetDirs(_spec(_game))));
-    });
+    test(
+      'Flame is pinned exactly, and its three packages move together',
+      () async {
+        final plan = await _plan(_game);
+        String? constraint(String name) => [
+          ...plan.dependencies,
+          ...plan.devDependencies,
+        ].firstWhere((d) => d.name == name).constraint;
+        expect(constraint('flame'), Versions.flame);
+        expect(constraint('flame_audio'), Versions.flameAudio);
+        expect(constraint('flame_test'), Versions.flameTest);
+        for (final pin in [
+          Versions.flame,
+          Versions.flameAudio,
+          Versions.flameTest,
+        ]) {
+          expect(pin, isNot(startsWith('^')), reason: 'a prerelease is pinned');
+        }
+        expect(
+          plan.assetDirs,
+          containsAll(GameBrick().assetDirs(_spec(_game))),
+        );
+      },
+    );
 
-    test('desktop windows get a size baseline, mobile-only games do not',
-        () async {
-      final desktop = await _plan(_game);
-      expect(
-        {for (final p in desktop.patches) p.patch.path},
-        containsAll([
-          'windows/runner/main.cpp',
-          'windows/runner/win32_window.cpp',
-          'linux/runner/my_application.cc',
-          'macos/Runner/MainFlutterWindow.swift',
-        ]),
-      );
-      final mobile = await _plan(
-        const SpecInput(
-          name: 'g1',
-          kind: AppKind.game,
-          platforms: {TargetPlatform.android, TargetPlatform.ios},
-        ),
-      );
-      expect(
-        mobile.patches.where((p) => p.patch.path.contains('runner')),
-        isEmpty,
-      );
-    });
+    test(
+      'desktop windows get a size baseline, mobile-only games do not',
+      () async {
+        final desktop = await _plan(_game);
+        expect(
+          {for (final p in desktop.patches) p.patch.path},
+          containsAll([
+            'windows/runner/main.cpp',
+            'windows/runner/win32_window.cpp',
+            'linux/runner/my_application.cc',
+            'macos/Runner/MainFlutterWindow.swift',
+          ]),
+        );
+        final mobile = await _plan(
+          const SpecInput(
+            name: 'g1',
+            kind: AppKind.game,
+            platforms: {TargetPlatform.android, TargetPlatform.ios},
+          ),
+        );
+        expect(
+          mobile.patches.where((p) => p.patch.path.contains('runner')),
+          isEmpty,
+        );
+      },
+    );
 
     test('the window patches apply to what flutter create writes', () {
       // The anchors, against excerpts of flutter create 3.50's runners.
@@ -236,21 +244,22 @@ game:
       );
     });
 
-    test('the guidelines doc and both copies of the skill say the same',
-        () async {
-      final plan = await _plan(_game);
-      final doc = _content(plan, 'docs/GAME_UI_GUIDELINES.md');
-      final skill = _content(
-        plan,
-        '.claude/skills/game-app-guidelines/SKILL.md',
-      );
-      final published = File(
-        'skills/game-app-guidelines/SKILL.md',
-      ).readAsStringSync();
-      String body(String s) => s.substring(s.indexOf('# Game UI guidelines'));
-      expect(body(skill), doc);
-      expect(published, skill);
-    });
+    test(
+      'the guidelines doc and both copies of the skill say the same',
+      () async {
+        final plan = await _plan(_game);
+        final doc = _content(plan, 'docs/GAME_UI_GUIDELINES.md');
+        final skill = _content(
+          plan,
+          '.claude/skills/game-app-guidelines/SKILL.md',
+        );
+        final published = File('skills/game-app-guidelines/SKILL.md')
+            .readAsStringSync();
+        String body(String s) => s.substring(s.indexOf('# Game UI guidelines'));
+        expect(body(skill), doc);
+        expect(published, skill);
+      },
+    );
 
     test('the game templates carry no source-game content', () {
       // The template was distilled from one family arcade. Its names, places
